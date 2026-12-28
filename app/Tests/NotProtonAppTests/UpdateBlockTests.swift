@@ -237,6 +237,20 @@ struct UpdateBlockTests {
         #expect(FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)))
     }
 
+    @Test("A read-only file is refused, not replaced")
+    func readOnlyIsRefused() throws {
+        let work = try scratchDirectory("cfg")
+        defer { try? FileManager.default.removeItem(at: work) }
+        let cfg = work.appending(path: "steam.cfg")
+        let original = Data("BootStrapperInhibitUpdateOnLaunch=disable\nOther=2\n".utf8)
+        try original.write(to: cfg)
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: cfg.path(percentEncoded: false))
+
+        #expect(throws: WriteRefused.self) { try UpdateBlock.write(to: [cfg]) }
+        #expect(throws: WriteRefused.self) { try UpdateBlock.remove(from: [cfg]) }
+        #expect(try Data(contentsOf: cfg) == original)
+    }
+
     @Test("The shipped paths are the two the client actually reads")
     func shippedPathsAreTheClientPaths() {
         let paths = UpdateBlock.paths.map { $0.path(percentEncoded: false) }
