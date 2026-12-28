@@ -55,7 +55,7 @@ Um harness descartável reutilizou `np_load_profile`/`np_free_profile`, `sigdb.c
 - *CI.* `full app build` falha em "Stage the app payload" porque `scratch/sikarugir/bridge` não existe no runner. É a mesma falha da `main` desde outubro (por exemplo, a execução 38338213969) e não vem deste PR; fica em card próprio.
 - *App instalado.* O de `/Applications` é anterior a estes ajustes. O caminho alterado não é percorrido no 1798075442, porque o nome é lido; por isso a validação manual vale para ele sem reinstalar.
 
-**Validação manual pendente** (Elvis): GHPC por 15 minutos, salvar, fechar, reabrir e conferir o progresso; depois PEAK, que está desinstalado e por isso também testa o item em aberto abaixo; Wildlands se houver tempo, também desinstalado.
+**Validação manual dispensada** por decisão do Elvis (2026-12-28). Não foram feitos: sessão de 15 minutos no GHPC, reabertura com save carregado, PEAK e Wildlands. A prova de jogo deste build continua sendo a sessão de cerca de 3 minutos do GHPC descrita acima.
 
 **Em aberto.** Elvis relatou que o Steam não deixava instalar o GHPC; o download só começou depois de escolher e desfazer a ferramenta no menu. Hipótese, não provada: a disponibilidade do jogo é calculada antes de o NotProton ligar a camada de compatibilidade e só é refeita quando o mapeamento muda.
 
