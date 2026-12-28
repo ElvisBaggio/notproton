@@ -192,7 +192,7 @@ static const struct { uint64_t build; const char *type_name; uintptr_t vptr; } e
     {1791686101, "41CCompatManager_SpecifyCompatTool_Response",    0x16ad360},
     {1791686101, "40CCompatManager_StateChanged_Notification",     0x16ad410},
 
-    // 1798075442: read statically (sigstatic.c); not yet seen under dlopen.
+    // 1798075442: read statically (sigstatic.c) and confirmed under dlopen.
     {1798075442, "14CCompatManager",                            0x198aff8},
     {1798075442, "21CMsgCompatManagerTool",                     0x18f0c30},
     {1798075442, "22CMsgCompatManagerAlias",                    0x18f0ce0},

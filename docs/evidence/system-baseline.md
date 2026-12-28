@@ -40,7 +40,9 @@ Um harness descartável reutilizou `np_load_profile`/`np_free_profile`, `sigdb.c
 
 ## Perfil 1798075442 (claude, opus `claude-opus-5-6`, 2026-12-28)
 
-**Situação: validado só estaticamente.** `anchorcheck` real, Install e jogos **NOT RUN** (o Steam estava aberto). Não declarar compatível antes disso.
+**Situação: estático e `anchorcheck` real PASS.** Install, registro da ferramenta no `compat_log`, menu de compatibilidade e jogos **NOT RUN**. Não declarar compatível antes disso.
+
+**anchorcheck real** (2026-12-28 13:36, hora local; Steam fechado; dylibs instalados com os mesmos SHA-256 das cópias): `./out/anchorcheck signatures/macos.arm64/1798075442.json` → 18 âncoras resolvidas, 18/18 endereços, 8/8 vptrs, fallback só por padrão com 0 erros; exit 0. Log `scratch/anchorcheck-1798075442.log` (`e4beacd6d5542e0e…`).
 
 **Build ativo.** Canal `publicbeta`, instalado em 2026-12-27 23:22 (hora local). O update trocou o `/Applications/Steam.app` e com ele saiu a injeção. O build anterior, 1795048523, também não tinha perfil. O canal estável não foi verificado.
 
