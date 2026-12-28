@@ -40,7 +40,11 @@ Um harness descartável reutilizou `np_load_profile`/`np_free_profile`, `sigdb.c
 
 ## Perfil 1798075442 (claude, opus `claude-opus-5-6`, 2026-12-28)
 
-**Situação: estático e `anchorcheck` real PASS.** Install, registro da ferramenta no `compat_log`, menu de compatibilidade e jogos **NOT RUN**. Não declarar compatível antes disso.
+**Situação: estático, `anchorcheck` real e carga no Steam PASS.** Jogo rodando ainda sem prova. Não declarar compatível antes disso.
+
+**Steam real** (2026-12-28 15:12, hora local): Install concluído; `notproton.log` com 16/16 e 2/2 assinaturas, hooks 9/9 e 2/2, layout +16/+8 (nome em 0x48) e webpatch `[selecttool-esm] 6 gates, 3 fixes applied`; `compat_log` com `Registering tool notproton-sikarugir-11.0-r0, AppID 0`; trocar e desfazer a ferramenta pelo menu do GHPC (1705180) chegou ao cliente. O GHPC foi baixado como jogo de Windows e lançado pelo NotProton às 15:15:10, mas saiu com código 1: o Wine recusou `/tmp/.wine-501` com modo 0755, criada na véspera por `PrefixesModelTests`. A pasta foi removida e o teste agora a cria com 0700.
+
+**Em aberto.** Elvis relatou que o Steam não deixava instalar o GHPC; o download só começou depois de escolher e desfazer a ferramenta no menu. Hipótese, não provada: a disponibilidade do jogo é calculada antes de o NotProton ligar a camada de compatibilidade e só é refeita quando o mapeamento muda.
 
 **anchorcheck real** (2026-12-28 13:36, hora local; Steam fechado; dylibs instalados com os mesmos SHA-256 das cópias): `./out/anchorcheck signatures/macos.arm64/1798075442.json` → 18 âncoras resolvidas, 18/18 endereços, 8/8 vptrs, fallback só por padrão com 0 erros; exit 0. Log `scratch/anchorcheck-1798075442.log` (`e4beacd6d5542e0e…`).
 

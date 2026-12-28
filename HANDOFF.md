@@ -2,7 +2,7 @@
 
 Atualizado: 2026-12-28 · Agente: claude · Modelo efetivo: opus (claude-opus-5-6) · Branch: `claude-macm5-pro/project-thread-ghcs0o` (PR em rascunho).
 
-**Steam 1798075442 (publicbeta).** Perfil, `sigstatic`, webpatch e layout da ferramenta corrigidos e validados estaticamente e pelo `anchorcheck` real (18/18, 8/8); detalhes em `docs/evidence/system-baseline.md`. Falta: Install com o Steam fechado, conferir no `compat_log` que a ferramenta é registrada com nome, ver o menu de compatibilidade e abrir um jogo. Pedido de revisão: Claude Code Opus 5.5. O que segue abaixo é o estado de 2026-10-12.
+**Steam 1798075442 (publicbeta).** Perfil, `sigstatic`, webpatch e layout da ferramenta corrigidos e validados estaticamente e pelo `anchorcheck` real (18/18, 8/8); detalhes em `docs/evidence/system-baseline.md`. Install, registro com nome e menu de compatibilidade confirmados no Steam real. Falta: um jogo rodando e o defeito em aberto da instalação que só libera depois de mexer no menu. Pedido de revisão: Claude Code Opus 5.5. O que segue abaixo é o estado de 2026-10-12.
 
 **Estado.**
 - **E1–E4 concluídos** (gate E4 aceito com ressalvas, `docs/reviews/astra-e4-gate.md`; `main` via PR #37). Jogos confirmados: PEAK, GHPC e agora Ghost Recon Wildlands (460930).
