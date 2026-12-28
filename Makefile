@@ -526,7 +526,15 @@ APP_BUNDLE_PAYLOAD := $(APP_BUNDLE)/Contents/Resources/NotProtonApp_NotProtonApp
 APP_ZIP     := $(OUT_DIR)/$(APP_NAME).zip
 APP_VERSION := $(shell sed -n 's/^\#define NOTPROTON_VERSION "\(.*\)"/\1/p' dylib/version.h)
 
-APP_SIGN_ID ?= -
+# The identity `make app-signing` creates, or ad hoc without one. Set it to use another.
+APP_SIGN_ID ?= $(shell tools/signing-identity.sh find)
+
+.PHONY: app-signing signcheck
+app-signing:
+	@tools/signing-identity.sh create
+
+signcheck:
+	@dylib/tests/signcheck.sh
 
 ICONGEN  := $(OUT_DIR)/icongen
 ICON_DOC := $(OUT_DIR)/NotProton.icon
@@ -588,7 +596,12 @@ app: sikarugir-payload-check $(ICON_CAR)
 		exit 1; \
 	fi
 	@echo "==> Payload complete in the bundle"
-	codesign -f -s "$(APP_SIGN_ID)" "$(APP_BUNDLE)"
+	@id="$(APP_SIGN_ID)"; \
+	if [ "$$id" = "-" ]; then \
+		echo "==> Signing ad hoc: macOS will ask for the App Management permission again after every rebuild." >&2; \
+		echo "==> Run 'make app-signing' once to keep it." >&2; \
+	fi; \
+	codesign -f -s "$$id" "$(APP_BUNDLE)"
 	codesign --verify --strict "$(APP_BUNDLE)"
 	@echo "==> Built $(APP_BUNDLE) ($(APP_VERSION))"
 

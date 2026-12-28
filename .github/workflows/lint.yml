@@ -44,3 +44,6 @@ jobs:
 
       - name: Lint the embedded run script
         run: make runcheck
+
+      - name: Check the signing identity lookup
+        run: make signcheck
