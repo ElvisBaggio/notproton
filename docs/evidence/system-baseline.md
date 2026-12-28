@@ -46,6 +46,17 @@ Um harness descartável reutilizou `np_load_profile`/`np_free_profile`, `sigdb.c
 
 **Jogo real** (2026-12-28, hora local): segunda abertura do GHPC, 15:38:09 a 15:41:24, lançada por `compatibilitytools.d/notproton-sikarugir-11.0-r0/run`. Elvis confirmou que rodou. `notproton-run.log` termina em `Sikarugir shim exited status=0`; o `Player.log` registra a API da Steam carregada com a conta e cerca de 5.400 quadros; ao fechar, o Steam Cloud subiu `GHPC_data.sav` com `result OK`. O `Player.log` traz exceções internas do renderizador do jogo (`InstancedMeshRenderer`), cuja causa não foi investigada.
 
+**Revisão do Codex** (2026-12-28, pedida pelo Elvis; ajustes no PR #66):
+
+- *Teste isolado.* `PrefixesModelTests` e `PrefixStoreTests` usam uma pasta de sockets própria, dentro do diretório temporário do teste. Nada mais é criado em `/tmp/.wine-<uid>`: modo, data e conteúdo da pasta real ficaram iguais antes e depois da suíte inteira, e a lista de `compatdata` também.
+- *Tolerância de 8 bytes removida.* Ela aceitava um deslocamento de até 8 sem ler o nome, supondo o nome em 0x40. Um crescimento de 8 pode estar antes ou depois do nome, e só o offset do nome separa os dois casos; este build cresceu 8 em cada lugar. Agora qualquer deslocamento sem leitura do nome é recusado. Sem deslocamento, a leitura é dispensável: o nome fica antes de `install`. Os clientes 1791686101 e 1798075442 têm o nome lido, então nada muda neles (sonda refeita nos dois binários, mesma tabela abaixo). Não há binário dos perfis mais antigos para conferir; se a leitura falhar neles, o NotProton deixa de registrar a ferramenta em vez de arriscar.
+- *Testes negativos.* Deslocamento de 8 sem função de registro, sem leitura do nome, sem appid depois do nome, entrada que encolheu com e sem nome. Contra a sonda anterior, 4 deles falham; contra a nova, todos passam.
+- *Suíte Swift completa* com o payload montado (ponte, `notproton-rawmouse.dylib` fixada `39d6aeed…`): `swift test --no-parallel --manifest-cache none`, 457 testes em 53 suítes, 0 falhas, uma só execução, 37 s. Um dos 457 é pulado por padrão (`Real rebuild`, exige `NOTPROTON_TEST_WINE=1` e roda o Wine de verdade). As 16 suítes C também passam.
+- *CI.* `full app build` falha em "Stage the app payload" porque `scratch/sikarugir/bridge` não existe no runner. É a mesma falha da `main` desde outubro (por exemplo, a execução 38338213969) e não vem deste PR; fica em card próprio.
+- *App instalado.* O de `/Applications` é anterior a estes ajustes. O caminho alterado não é percorrido no 1798075442, porque o nome é lido; por isso a validação manual vale para ele sem reinstalar.
+
+**Validação manual pendente** (Elvis): GHPC por 15 minutos, salvar, fechar, reabrir e conferir o progresso; depois PEAK, que está desinstalado e por isso também testa o item em aberto abaixo; Wildlands se houver tempo, também desinstalado.
+
 **Em aberto.** Elvis relatou que o Steam não deixava instalar o GHPC; o download só começou depois de escolher e desfazer a ferramenta no menu. Hipótese, não provada: a disponibilidade do jogo é calculada antes de o NotProton ligar a camada de compatibilidade e só é refeita quando o mapeamento muda.
 
 **anchorcheck real** (2026-12-28 13:36, hora local; Steam fechado; dylibs instalados com os mesmos SHA-256 das cópias): `./out/anchorcheck signatures/macos.arm64/1798075442.json` → 18 âncoras resolvidas, 18/18 endereços, 8/8 vptrs, fallback só por padrão com 0 erros; exit 0. Log `scratch/anchorcheck-1798075442.log` (`e4beacd6d5542e0e…`).

@@ -661,12 +661,15 @@ struct PrefixesModelTests {
         let (dir, library) = try makeLibrary(appIDs: ["1574480", "253750"])
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let model = PrefixesModel(libraries: { [library] })
+        let sockets = dir.appending(path: "sockets")
+        let model = PrefixesModel(
+            libraries: { [library] },
+            remove: { try PrefixTools.delete($0, serverRoot: sockets) })
         await model.load()
         #expect(model.prefixes.count == 2)
 
         let busy = try #require(model.prefixes.first { $0.appID == "253750" })
-        let held = try hold(busy)
+        let held = try hold(busy, root: sockets)
         defer { held() }
 
         await model.delete(model.prefixes)
@@ -681,18 +684,11 @@ struct PrefixesModelTests {
 
     // What a live wineserver looks like: a socket directory named after the prefix's
     // device and inode, with something holding a file open inside it for lsof to find.
-    private func hold(_ prefix: WinePrefix) throws -> () -> Void {
-        let dir = try #require(PrefixStore.serverDirectory(of: prefix))
-        // This is the real /tmp folder and it outlives the test. Wine refuses to start
-        // any game while other users can read it, so it has to be made the way Wine does.
-        let owner: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
-        let root = PrefixStore.serverRoot
-        if !FileManager.default.fileExists(atPath: root.path(percentEncoded: false)) {
-            try FileManager.default.createDirectory(
-                at: root, withIntermediateDirectories: false, attributes: owner)
-        }
-        try FileManager.default.createDirectory(
-            at: dir, withIntermediateDirectories: true, attributes: owner)
+    // The root is the test's own. Wine keeps the real one in /tmp, shares it between every
+    // game, and refuses to start any of them when it was made with the wrong permissions.
+    private func hold(_ prefix: WinePrefix, root: URL) throws -> () -> Void {
+        let dir = try #require(PrefixStore.serverDirectory(of: prefix, root: root))
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let socket = dir.appending(path: "socket")
         try Data().write(to: socket)
 

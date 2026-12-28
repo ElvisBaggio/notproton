@@ -225,8 +225,8 @@ enum PrefixTools {
         }
     }
 
-    static func delete(_ prefix: WinePrefix) throws {
-        guard !PrefixStore.isInUse(prefix) else {
+    static func delete(_ prefix: WinePrefix, serverRoot: URL = PrefixStore.serverRoot) throws {
+        guard !PrefixStore.isInUse(prefix, root: serverRoot) else {
             throw StepFailure(
                 step: "Delete prefix",
                 detail: "\(prefix.title) is running. Quit the game first."

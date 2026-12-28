@@ -91,6 +91,8 @@ static uintptr_t build_gate(uint32_t appid_off, uint32_t install_off) {
 // The far-end corroboration: two loads through x21 inside the window the probe scans.
 static uint32_t oslist_code[CODE_WORDS];
 
+static uintptr_t build_yld(uint32_t name_off, uint32_t appid_off);
+
 static uintptr_t build_oslist(uint32_t from_off, uint32_t to_off) {
     for (int i = 0; i < CODE_WORDS; i++) oslist_code[i] = NOP;
     oslist_code[GATE_IDX]     = ldr64(21, from_off, 1);
@@ -106,7 +108,7 @@ static void probe_cases(void) {
     check(np_compat_tool_stride() == COMPAT_TOOL_STRIDE, "an unshifted entry keeps its stride");
 
     g_tool_shift = 0;
-    check(np_compat_probe_tool_layout(build_gate(0x68, 0x60), 0, 0) == 1,
+    check(np_compat_probe_tool_layout(build_gate(0x68, 0x60), 0, build_yld(0x40, 0x68)) == 1,
           "a client that grew the entry by 8 probes clean");
     check(np_compat_tool_off(COMPAT_TOOL_APPID_OFF) == 0x68, "appid follows the shift");
     check(np_compat_tool_off(COMPAT_TOOL_INSTALL_OFF) == 0x60, "install follows the shift");
@@ -139,18 +141,21 @@ static void probe_cases(void) {
 
 static void oslist_cases(void) {
     g_tool_shift = 0;
-    check(np_compat_probe_tool_layout(build_gate(0x68, 0x60), build_oslist(0x78, 0x80), 0) == 1,
+    check(np_compat_probe_tool_layout(build_gate(0x68, 0x60), build_oslist(0x78, 0x80),
+                                      build_yld(0x40, 0x68)) == 1,
           "the far end agreeing on the shift probes clean");
     check(g_tool_shift == 8, "agreement at both ends keeps the shift");
 
     g_tool_shift = 0;
-    check(np_compat_probe_tool_layout(build_gate(0x68, 0x60), build_oslist(0x70, 0x78), 0) == 0,
+    check(np_compat_probe_tool_layout(build_gate(0x68, 0x60), build_oslist(0x70, 0x78),
+                                      build_yld(0x40, 0x68)) == 0,
           "the near fields moving and the oslist not is refused");
     check(g_tool_shift == 0, "a far-end disagreement writes no shift");
 
     // Whichever order the comparison loads them in, the higher offset is to_oslist.
     g_tool_shift = 0;
-    check(np_compat_probe_tool_layout(build_gate(0x68, 0x60), build_oslist(0x80, 0x78), 0) == 1,
+    check(np_compat_probe_tool_layout(build_gate(0x68, 0x60), build_oslist(0x80, 0x78),
+                                      build_yld(0x40, 0x68)) == 1,
           "the oslist pair is read by offset rather than by load order");
 }
 
@@ -201,6 +206,33 @@ static void front_cases(void) {
     check(!np_compat_tool_layout_known(), "a refused layout says so");
     check(np_compat_registered_tool(build_manager(3, 1)) == NULL,
           "no entry is walked under a refused layout");
+
+    // Eight bytes fit two clients, one that grew behind the name and one that grew ahead
+    // of it. The name's own offset is what tells them apart, so without it neither is
+    // assumed, however well the far end agrees.
+    check(np_compat_probe_tool_layout(build_gate(0x68, 0x60), 0, build_yld(0x48, 0x68)) == 1
+          && np_compat_tool_off(COMPAT_TOOL_NAME_OFF) == 0x48,
+          "eight bytes ahead of the name move the name");
+    check(np_compat_probe_tool_layout(build_gate(0x68, 0x60), build_oslist(0x78, 0x80), 0) == 0
+          && !np_compat_tool_layout_known(),
+          "a shift of eight with no register function is refused");
+    uintptr_t yld = build_yld(0x40, 0x68);
+    yld_code[22] = NOP;
+    check(np_compat_probe_tool_layout(build_gate(0x68, 0x60), build_oslist(0x78, 0x80), yld) == 0,
+          "a shift of eight with an opening that loads no name is refused");
+    yld = build_yld(0x40, 0x68);
+    yld_code[28] = NOP;
+    check(np_compat_probe_tool_layout(build_gate(0x68, 0x60), build_oslist(0x78, 0x80), yld) == 0,
+          "a shift of eight with no appid behind the name is refused");
+    check(np_compat_probe_tool_layout(build_gate(0x58, 0x50), 0, 0) == 0,
+          "an entry that shrank with no name to read is refused");
+    check(np_compat_probe_tool_layout(build_gate(0x58, 0x50), 0, build_yld(0x40, 0x58)) == 0,
+          "an entry that shrank behind the name is refused");
+    check(np_compat_probe_tool_layout(build_gate(0x60, 0x58), 0, 0) == 1
+          && np_compat_tool_layout_known()
+          && np_compat_tool_off(COMPAT_TOOL_NAME_OFF) == COMPAT_TOOL_NAME_OFF,
+          "an unshifted entry does not need the name to be read");
+
     check(np_compat_probe_tool_layout(build_gate(0x70, 0x68), 0, build_yld(0x48, 0x78)) == 0,
           "YldRegisterTool and the resolver disagreeing about the appid is refused");
     check(np_compat_probe_tool_layout(build_gate(0x68, 0x60), 0, build_yld(0x50, 0x68)) == 0,

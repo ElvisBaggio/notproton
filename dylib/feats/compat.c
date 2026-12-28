@@ -78,9 +78,6 @@ static int32_t g_tool_shift;
 static int32_t g_tool_front_shift;
 static bool    g_tool_layout_refused;
 
-// The largest tail shift seen on a client whose front fields had not moved.
-#define COMPAT_TOOL_TAIL_ONLY_MAX 8
-
 // LDR Wt,[X0,#imm]. Writes the byte offset and destination register.
 static int ldr32_from_x0(uint32_t w, uint32_t *off, uint32_t *rt) {
     if ((w & 0xFFC003E0u) != 0xB9400000u) return 0;
@@ -265,7 +262,10 @@ static int probe_tool_layout(uintptr_t appid_gate, uintptr_t oslist_gate,
                    name_off, name_appid_off, appid_off);
             return 0;
         }
-    } else if (by_appid > COMPAT_TOOL_TAIL_ONLY_MAX) {
+    } else if (by_appid != 0) {
+        // The same shift fits a client that grew ahead of the name and one that grew
+        // behind it, and only the name's own offset tells them apart. With no shift
+        // there is nothing to tell apart, since the name sits ahead of install.
         NP_ERR("np_compat_probe_tool_layout: tool fields moved %+d and the name's own "
                "offset cannot be read from YldRegisterTool at 0x%lx",
                by_appid, (unsigned long)yld_register_tool);
