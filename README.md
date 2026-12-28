@@ -73,8 +73,14 @@ git -C vendor/dobby checkout 5dfc8546954ce3b3198132ab13fddb89ee92cdd7
 make dobby
 
 make app-payload   # compila dylib, ferramentas e copia ponte, payloads e perfis
-make app           # gera out/NotProton Sikarugir.app (assinado ad-hoc)
+make app-signing   # uma vez por Mac: cria o certificado local que assina o app
+make app           # gera out/NotProton Sikarugir.app
 ```
+
+Sem o `make app-signing`, o app sai assinado ad hoc e o macOS trata cada build como um app novo: é
+preciso remover e adicionar o NotProton de novo em **Gerenciamento de Apps**. O certificado é
+autoassinado, fica no keychain de login e só vale para este Mac. No primeiro `make app` o macOS pede
+a senha do Mac para liberar a chave ao `codesign`; escolha **Sempre Permitir**.
 
 A ponte Sikarugir (`lsteamclient` e `steam.exe`) é compilada contra o Wine 11.0 com o
 `llvm-mingw` por `bridge/build-sikarugir.sh`; a receita completa está em

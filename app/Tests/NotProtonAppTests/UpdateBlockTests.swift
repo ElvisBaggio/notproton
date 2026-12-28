@@ -171,6 +171,86 @@ struct UpdateBlockTests {
         #expect(try String(contentsOf: cfg, encoding: .utf8) == "Other=2\n")
     }
 
+    // CRLF is one Character in Swift, so a String split on "\n" saw a single line and dropped
+    // everything after the setting.
+    @Test("CRLF files keep their other settings and their line endings")
+    func crlfSurvives() throws {
+        let work = try scratchDirectory("cfg")
+        defer { try? FileManager.default.removeItem(at: work) }
+        let cfg = work.appending(path: "steam.cfg")
+        try Data("BootStrapperInhibitUpdateOnLaunch=disable\r\nOther=2\r\n".utf8).write(to: cfg)
+
+        try UpdateBlock.write(to: [cfg])
+        #expect(try Data(contentsOf: cfg)
+            == Data("BootStrapperInhibitUpdateOnLaunch=enable\r\nOther=2\r\n".utf8))
+        #expect(UpdateBlock.isPresent(at: [cfg]))
+
+        try UpdateBlock.remove(from: [cfg])
+        #expect(try Data(contentsOf: cfg) == Data("Other=2\r\n".utf8))
+    }
+
+    @Test("Adding the block to a CRLF file ends its line the same way", arguments: ["Other=2\r\n", "A=1\r\nOther=2"])
+    func appendsWithCRLF(original: String) throws {
+        let work = try scratchDirectory("cfg")
+        defer { try? FileManager.default.removeItem(at: work) }
+        let cfg = work.appending(path: "steam.cfg")
+        try Data(original.utf8).write(to: cfg)
+
+        try UpdateBlock.write(to: [cfg])
+
+        let body = original.hasSuffix("\r\n") ? original : original + "\r\n"
+        #expect(try Data(contentsOf: cfg) == Data((body + "BootStrapperInhibitUpdateOnLaunch=enable\r\n").utf8))
+    }
+
+    @Test("Bytes that are not UTF-8 survive blocking and unblocking")
+    func nonUTF8Survives() throws {
+        let work = try scratchDirectory("cfg")
+        defer { try? FileManager.default.removeItem(at: work) }
+        let cfg = work.appending(path: "steam.cfg")
+        let original = Data("Path=Jo".utf8) + Data([0xE3]) + Data("o\n".utf8)
+        try original.write(to: cfg)
+
+        try UpdateBlock.write(to: [cfg])
+        #expect(try Data(contentsOf: cfg) == original + Data("BootStrapperInhibitUpdateOnLaunch=enable\n".utf8))
+
+        try UpdateBlock.remove(from: [cfg])
+        #expect(try Data(contentsOf: cfg) == original)
+    }
+
+    // Two ways of not understanding the file: UTF-16 text and a path that cannot be read as a file.
+    @Test("A file that cannot be understood is left alone, and blocking says so")
+    func unreadableIsLeftAlone() throws {
+        let work = try scratchDirectory("cfg")
+        defer { try? FileManager.default.removeItem(at: work) }
+        let wide = work.appending(path: "wide.cfg")
+        let original = try #require("Other=2\n".data(using: .utf16))
+        try original.write(to: wide)
+        let folder = work.appending(path: "folder.cfg")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        for url in [wide, folder] {
+            #expect(throws: StepFailure.self) { try UpdateBlock.write(to: [url]) }
+            #expect(try UpdateBlock.remove(from: [url]).isEmpty)
+        }
+
+        #expect(try Data(contentsOf: wide) == original)
+        #expect(FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)))
+    }
+
+    @Test("A read-only file is refused, not replaced")
+    func readOnlyIsRefused() throws {
+        let work = try scratchDirectory("cfg")
+        defer { try? FileManager.default.removeItem(at: work) }
+        let cfg = work.appending(path: "steam.cfg")
+        let original = Data("BootStrapperInhibitUpdateOnLaunch=disable\nOther=2\n".utf8)
+        try original.write(to: cfg)
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: cfg.path(percentEncoded: false))
+
+        #expect(throws: WriteRefused.self) { try UpdateBlock.write(to: [cfg]) }
+        #expect(throws: WriteRefused.self) { try UpdateBlock.remove(from: [cfg]) }
+        #expect(try Data(contentsOf: cfg) == original)
+    }
+
     @Test("The shipped paths are the two the client actually reads")
     func shippedPathsAreTheClientPaths() {
         let paths = UpdateBlock.paths.map { $0.path(percentEncoded: false) }
