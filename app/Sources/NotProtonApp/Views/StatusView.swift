@@ -243,6 +243,7 @@ struct StatusView: View {
             )
         }
         .task { if status.snapshot == nil { await status.refresh() } }
+        .task(id: status.guide?.step) { await status.followClient() }
     }
 
     private func asking(_ confirmation: SystemStatus.Confirmation) -> Binding<Bool> {
@@ -258,7 +259,8 @@ struct StatusView: View {
 
     private func form(_ snapshot: StatusSnapshot) -> some View {
         Form {
-            if let failure = status.failure {
+            // The guide explains a refused permission, so it is not said twice.
+            if let failure = status.failure, status.guide?.step != .permission {
                 StatusRow(
                     title: "Failed",
                     value: failure,
@@ -286,23 +288,20 @@ struct StatusView: View {
                 }
             }
 
+            if let guide = status.guide, status.activity == nil {
+                Section(guide.progress.map { "Next step \u{2014} \($0)" } ?? "Setup complete") { guideRow(guide) }
+            }
+
             Section("Steam") {
                 steamRow(snapshot.steam, payload: snapshot.payload)
                 if snapshot.steamRunning {
                     StatusRow(
                         title: "Steam is running",
-                        value: "Close Steam before continuing.",
+                        value: "Install, Repair and Remove close it for you.",
                         tone: .info
                     )
                 }
                 updateBlockRow(snapshot.updateBlocked)
-                if let build = snapshot.unsupportedSteamBuild {
-                    StatusRow(
-                        title: "Steam build \(build) is not supported",
-                        value: "Steam has either installed this build or downloaded it to install on its next start, even with updates blocked. NotProton has no profile for it, so games will not reach Steam. Wait for a NotProton update before restarting Steam.",
-                        tone: .warning
-                    )
-                }
                 StatusRow(
                     title: "Controller permission",
                     value: "Clear Steam's controller permission so macOS asks for it again.",
@@ -331,6 +330,51 @@ struct StatusView: View {
             dangerSection
         }
         .formStyle(.grouped)
+    }
+
+    private func guideRow(_ guide: SetupGuide) -> some View {
+        StatusRow(
+            title: guide.title,
+            value: guide.message,
+            tone: guide.step == nil ? .ok : guide.isProblem ? .warning : .info,
+            action: guide.action.map { action in
+                StatusAction(label: action.label, isProminent: true, isEnabled: isEnabled(action)) {
+                    perform(action)
+                }
+            },
+            menu: guide.step == .permission
+                ? [StatusAction(label: "Show NotProton in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                }] : []
+        )
+    }
+
+    // Only the next step is highlighted: the same actions stay in their rows, without the emphasis.
+    private var guideIsPending: Bool { status.guide?.step != nil }
+
+    private func isEnabled(_ action: SetupGuide.Action) -> Bool {
+        switch action {
+        case .install: status.canInstallIntoSteam
+        case .setUpEngine, .addEngine: status.canInstall
+        case .repairSteam: status.isIdle
+        case .getSteam, .openPermissionSettings, .openSteam, .showSteamLog: true
+        }
+    }
+
+    private func perform(_ action: SetupGuide.Action) {
+        switch action {
+        case .getSteam:
+            if let page = URL(string: "https://store.steampowered.com/about/") { NSWorkspace.shared.open(page) }
+        case .repairSteam: status.pendingConfirmation = .replaceSteam
+        case .openPermissionSettings:
+            if let pane = Remedy.appManagement.settingsPane { Remedy.openSettings(pane) }
+        case .install: Task { await status.requestInstall() }
+        case .setUpEngine(let replacing):
+            Task { await status.requestCompatibilityTool(replacingExisting: replacing) }
+        case .addEngine: Task { await status.addSikarugir() }
+        case .openSteam: NSWorkspace.shared.open(SupportPaths.Steam.app)
+        case .showSteamLog: NSWorkspace.shared.activateFileViewerSelecting([ClientLoad.log])
+        }
     }
 
     private var dangerSection: some View {
@@ -366,9 +410,9 @@ struct StatusView: View {
     private func installAction(prominent: Bool, label: String = "Install") -> StatusAction {
         StatusAction(
             label: label,
-            isProminent: prominent,
+            isProminent: prominent && !guideIsPending,
             help: "Install NotProton into Steam.",
-            isEnabled: status.canInstall
+            isEnabled: status.canInstallIntoSteam
         ) {
             Task { await status.requestInstall() }
         }
@@ -477,7 +521,7 @@ struct StatusView: View {
         StatusRow(
             title: "Block Steam client updates",
             value: blocked
-                ? "The Steam client will not update itself."
+                ? "Steam stops looking for updates, but can still apply one it already downloaded."
                 : "A Steam client update may break NotProton.",
             toggle: blockUpdates
         )
@@ -517,7 +561,7 @@ struct StatusView: View {
                 tone: .warning,
                 action: StatusAction(
                     label: "Repair",
-                    isProminent: true,
+                    isProminent: !guideIsPending,
                     help: "Set up the compatibility tool again.",
                     isEnabled: status.canInstall && status.setupSource != nil
                 ) { Task { await status.requestCompatibilityTool() } }
@@ -558,13 +602,13 @@ struct StatusView: View {
         switch row.copy {
         case .none:
             return StatusAction(
-                label: "Set Up", isProminent: true,
+                label: "Set Up", isProminent: !guideIsPending,
                 help: "Copy Sikarugir and set up its compatibility tool.",
                 isEnabled: status.canInstall
             ) { Task { await status.setUpSikarugir(from: install) } }
         case .unpatched, .damaged:
             return StatusAction(
-                label: "Repair", isProminent: true,
+                label: "Repair", isProminent: !guideIsPending,
                 help: "Copy Sikarugir again.",
                 isEnabled: status.canInstall
             ) { Task { await status.setUpSikarugir(from: install, replacingExisting: true) } }
@@ -613,7 +657,7 @@ struct StatusView: View {
     private func fetchAction() -> StatusAction {
         StatusAction(
             label: "Fetch Valve Binaries",
-            isProminent: true,
+            isProminent: !guideIsPending,
             help: "Download missing Valve binaries.",
             isEnabled: status.canInstall
         ) { Task { await status.fetchValveBinaries() } }

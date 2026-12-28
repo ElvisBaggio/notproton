@@ -65,7 +65,7 @@ struct NotProtonApp: App {
         CommandMenu("Setup") {
             Button("Install") { Task { await status.requestInstall() } }
                 .keyboardShortcut("i", modifiers: .command)
-                .disabled(!status.canInstall)
+                .disabled(!status.canInstallIntoSteam)
 
             Button("Set Up Compatibility Tool") { Task { await status.requestCompatibilityTool() } }
                 .disabled(!status.canInstall || status.setupSource == nil)
