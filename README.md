@@ -88,18 +88,20 @@ A ponte Sikarugir (`lsteamclient` e `steam.exe`) é compilada contra o Wine 11.0
 
 ### 2. Instalar
 
-1. Feche o Steam.
-2. Mova `out/NotProton Sikarugir.app` para `/Applications` e abra.
-3. Na janela do NotProton, clique em **Install**. Ele instala o `notproton.dylib` no Steam e guarda
-   um backup do estado anterior. Se pedido, conceda a permissão **App Management** (Ajustes do
-   Sistema → Privacidade e Segurança).
-4. Na seção **Sikarugir 11.0 (experimental)**:
-   - se aparecer o seu wrapper, clique em **Set Up**;
-   - se aparecer "Not found", clique em **Add Sikarugir…** e escolha o app Sikarugir.
+1. Mova `out/NotProton Sikarugir.app` para `/Applications` e abra.
+2. Siga o cartão **Next step** no topo da tela Status. Ele mostra só o que falta, com o botão certo, e
+   um passo só sai dali depois de conferido:
 
-   O Set Up copia o motor (clone APFS, quase instantâneo), aplica o patch, instala a ponte e
-   registra a ferramenta.
-5. Abra o Steam.
+   | Passo | O que é conferido |
+   |---|---|
+   | 1. Steam | instalado, sem outra biblioteca injetada e com perfil para o build |
+   | 2. Permissão | aparece se o macOS recusar a escrita (**App Management**) |
+   | 3. Install | arquivos do NotProton no Steam iguais aos deste app |
+   | 4. Sikarugir | cópia do motor pronta e com o patch |
+   | 5. Abrir o Steam | log do NotProton com todos os hooks nesse processo do Steam |
+   | 6. Escolher no jogo | um jogo iniciado pelo NotProton depois do Install |
+
+   O Install vem antes do Sikarugir porque o Set Up usa a ponte que o Install copia.
 
 ## Uso
 

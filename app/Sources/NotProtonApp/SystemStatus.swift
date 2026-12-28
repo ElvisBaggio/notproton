@@ -25,6 +25,20 @@ struct StatusSnapshot: Sendable {
     var damagedRunners: [String] = []
     var installContent: DeploymentContent.Status = .unchecked
     var unsupportedSteamBuild: UInt64? = nil
+    var client: ClientLoad = .notRunning
+    var gameStarted = false
+
+    private static var installHasStartedAGame: Bool {
+        SetupGuide.gameStarted(
+            since: SetupGuide.modified(DeploymentContent.record(beside: SupportPaths.deployedVersion)))
+    }
+
+    // What changes while the user is in Steam, cheap enough to look at every few seconds.
+    // The rest of a capture hashes every installed file.
+    static func captureClient() -> (running: Bool, client: ClientLoad, gameStarted: Bool) {
+        let client = ClientLoad.current(toolsChanged: SetupGuide.modified(SupportPaths.toolList))
+        return (client != .notRunning, client, installHasStartedAGame)
+    }
 
     static func capture(bundledVersion: String) -> StatusSnapshot {
         let runner = RunnerStore.state()
@@ -43,7 +57,9 @@ struct StatusSnapshot: Sendable {
             installContent: DeploymentContent.current(version: bundledVersion),
             unsupportedSteamBuild: SteamInstaller.unsupportedClientBuild(
                 profiles: (try? InstallPayload.locate())?.signatures ?? []
-            )
+            ),
+            client: ClientLoad.current(toolsChanged: SetupGuide.modified(SupportPaths.toolList)),
+            gameStarted: installHasStartedAGame
         )
     }
 }
@@ -67,6 +83,9 @@ final class SystemStatus {
     var isBusy: Bool { activity != nil || runInFlight }
     var isIdle: Bool { !isBusy && !isRefreshing }
     var canInstall: Bool { isIdle && snapshot?.installContent.blocksInstallation != true }
+
+    // Install refuses a Steam build it has no profile for, so it is not offered either.
+    var canInstallIntoSteam: Bool { canInstall && snapshot?.unsupportedSteamBuild == nil }
 
     enum Confirmation: Identifiable, Hashable {
         case replaceSteam
@@ -132,10 +151,29 @@ final class SystemStatus {
             damaged: snapshot.damagedRunners, unpatched: unpatched)
     }
 
+    var guide: SetupGuide? {
+        snapshot.map {
+            SetupGuide.next($0, engine: sikarugirRow, permissionRefused: failureRemedy == .appManagement)
+        }
+    }
+
+    // Follows the steps the user takes in Steam, for as long as one of them is next.
+    func followClient(every interval: Duration = .seconds(3)) async {
+        while !Task.isCancelled, let step = guide?.step, step == .open || step == .game {
+            try? await Task.sleep(for: interval)
+            guard !Task.isCancelled, isIdle else { continue }
+            let seen = await Task.detached(priority: .utility) { StatusSnapshot.captureClient() }.value
+            guard isIdle else { continue }
+            snapshot?.steamRunning = seen.running
+            snapshot?.client = seen.client
+            snapshot?.gameStarted = seen.gameStarted
+        }
+    }
+
     var setupSource: SikarugirInstall? { snapshot?.sikarugir.first }
 
     func requestInstall() async {
-        guard canInstall else { return }
+        guard canInstallIntoSteam else { return }
         await installIntoSteam()
     }
 
@@ -298,7 +336,11 @@ final class SystemStatus {
             }.value
 
             var parts = ["NotProton successfully installed."]
-            if result.stoppedClient { parts.append(Self.restartHint) }
+            if RunnerStore.installedBuilds().isEmpty {
+                parts.append("Games need Sikarugir too, so set it up next.")
+            } else if result.stoppedClient {
+                parts.append(Self.restartHint)
+            }
             // Fetch binaries from Valve
             let valve = try ValvePackageManifest.bundled()
             let needsValve = await Task.detached(priority: .utility) {

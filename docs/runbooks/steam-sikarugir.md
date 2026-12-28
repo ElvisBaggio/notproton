@@ -17,8 +17,8 @@ Os hashes SHA-256 dos artefatos implantados em 2026-10-11 estão em `docs/eviden
 
 ## Instalar ou atualizar a ferramenta
 
-1. Feche o Steam (Cmd+Q).
-2. Abra o NotProton Sikarugir.app e clique em **Set Up**, que copia o motor, se ainda não houver cópia. Depois clique em **Install**. O Install para e reinicia o Steam sozinho, se preciso.
+1. Abra o NotProton Sikarugir.app e siga o cartão **Next step** no topo do Status. Numa instalação nova, a ordem é **Install** e depois **Set Up**: o Set Up usa a ponte que o Install copia. O Install fecha o Steam sozinho, mas não o reabre.
+2. Se o macOS recusar a escrita, remova o NotProton da lista de **Gerenciamento de Apps** com o **−**, adicione de novo com o **+** e reabra o app.
 3. No Steam, em Propriedades do jogo → **Compatibilidade**, marque *Forçar ferramenta* → **NotProton Sikarugir**.
 
 ## Instalar e iniciar um jogo Windows
@@ -36,7 +36,7 @@ Ficam dentro do prefixo do jogo (`compatdata/<appid>/pfx/drive_c/users/steamuser
 
 ## Atualizações do Steam
 
-O Install bloqueia a atualização do cliente (`BootStrapperInhibitUpdateOnLaunch` nos dois `steam.cfg`), porque cada build novo precisa de um perfil de assinaturas. Se o Steam atualizar mesmo assim (Repair, reinstalação), o Install vai recusar até existir um perfil para o build novo. O método está em `docs/evidence/system-baseline.md` ("Perfil 1791592380"). Não troque o canal `publicbeta` para contornar isso.
+O controle **Block Steam client updates** (não o Install) grava `BootStrapperInhibitUpdateOnLaunch` nos dois `steam.cfg`, porque cada build novo precisa de um perfil de assinaturas. O bloqueio não impede o Steam de aplicar um update já baixado (#43). Se o Steam atualizar mesmo assim, o Install vai recusar até existir um perfil para o build novo. O método está em `docs/evidence/system-baseline.md` ("Perfil 1791592380"). Não troque o canal `publicbeta` para contornar isso.
 
 ## Desfazer (voltar ao Steam original)
 

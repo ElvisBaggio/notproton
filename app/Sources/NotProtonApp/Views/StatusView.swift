@@ -243,6 +243,7 @@ struct StatusView: View {
             )
         }
         .task { if status.snapshot == nil { await status.refresh() } }
+        .task(id: status.guide?.step) { await status.followClient() }
     }
 
     private func asking(_ confirmation: SystemStatus.Confirmation) -> Binding<Bool> {
@@ -263,7 +264,8 @@ struct StatusView: View {
                     title: "Failed",
                     value: failure,
                     tone: .bad,
-                    action: status.failureRemedy?.settingsPane.map { pane in
+                    // The guide below offers the same button with the steps to follow.
+                    action: status.guide?.step == .permission ? nil : status.failureRemedy?.settingsPane.map { pane in
                         StatusAction(label: Remedy.settingsButton) {
                             Remedy.openSettings(pane)
                         }
@@ -286,12 +288,16 @@ struct StatusView: View {
                 }
             }
 
+            if let guide = status.guide, status.activity == nil {
+                Section(guide.progress.map { "Next step \u{2014} \($0)" } ?? "Setup complete") { guideRow(guide) }
+            }
+
             Section("Steam") {
                 steamRow(snapshot.steam, payload: snapshot.payload)
                 if snapshot.steamRunning {
                     StatusRow(
                         title: "Steam is running",
-                        value: "Close Steam before continuing.",
+                        value: "Install, Repair and Remove close it for you.",
                         tone: .info
                     )
                 }
@@ -333,6 +339,48 @@ struct StatusView: View {
         .formStyle(.grouped)
     }
 
+    private func guideRow(_ guide: SetupGuide) -> some View {
+        StatusRow(
+            title: guide.title,
+            value: guide.message,
+            tone: guide.step == nil ? .ok : guide.isProblem ? .warning : .info,
+            secondaryAction: guide.step == .permission
+                ? StatusAction(label: "Show NotProton", help: "Show this app in Finder.") {
+                    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                } : nil,
+            action: guide.action.map { action in
+                StatusAction(label: action.label, isProminent: true, isEnabled: isEnabled(action)) {
+                    perform(action)
+                }
+            }
+        )
+    }
+
+    private func isEnabled(_ action: SetupGuide.Action) -> Bool {
+        switch action {
+        case .install: status.canInstallIntoSteam
+        case .setUpEngine, .addEngine: status.canInstall
+        case .repairSteam: status.isIdle
+        case .getSteam, .openPermissionSettings, .openSteam, .showSteamLog: true
+        }
+    }
+
+    private func perform(_ action: SetupGuide.Action) {
+        switch action {
+        case .getSteam:
+            if let page = URL(string: "https://store.steampowered.com/about/") { NSWorkspace.shared.open(page) }
+        case .repairSteam: status.pendingConfirmation = .replaceSteam
+        case .openPermissionSettings:
+            if let pane = Remedy.appManagement.settingsPane { Remedy.openSettings(pane) }
+        case .install: Task { await status.requestInstall() }
+        case .setUpEngine(let replacing):
+            Task { await status.requestCompatibilityTool(replacingExisting: replacing) }
+        case .addEngine: Task { await status.addSikarugir() }
+        case .openSteam: NSWorkspace.shared.open(SupportPaths.Steam.app)
+        case .showSteamLog: NSWorkspace.shared.activateFileViewerSelecting([ClientLoad.log])
+        }
+    }
+
     private var dangerSection: some View {
         Section {
             StatusRow(
@@ -368,7 +416,7 @@ struct StatusView: View {
             label: label,
             isProminent: prominent,
             help: "Install NotProton into Steam.",
-            isEnabled: status.canInstall
+            isEnabled: status.canInstallIntoSteam
         ) {
             Task { await status.requestInstall() }
         }
@@ -477,7 +525,7 @@ struct StatusView: View {
         StatusRow(
             title: "Block Steam client updates",
             value: blocked
-                ? "The Steam client will not update itself."
+                ? "Steam stops looking for updates, but can still apply one it already downloaded."
                 : "A Steam client update may break NotProton.",
             toggle: blockUpdates
         )

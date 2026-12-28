@@ -30,6 +30,11 @@ enum SteamBundle {
         Shell.processIsRunning(named: "steam_osx")
     }
 
+    static var runningPIDs: Set<Int32> {
+        guard let result = try? Shell.run("/usr/bin/pgrep", ["-x", "steam_osx"]), result.succeeded else { return [] }
+        return Set(result.stdout.split(separator: "\n").compactMap { Int32($0) })
+    }
+
     static func deployment(
         bundledVersion: String,
         app: URL = SupportPaths.Steam.app,
