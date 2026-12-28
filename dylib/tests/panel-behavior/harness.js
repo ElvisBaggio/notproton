@@ -8,8 +8,11 @@
 const fs = require('fs');
 const { execFileSync } = require('child_process');
 
-const CAPS = { '\u0003': 'R0', '\u0004': 'B0' };
-const expand = s => s.replace(/[\u0001-\u0008]/g, c => {
+// In the ES module form capture 4 is the section component itself and the bound names are
+// the dropdown and the checkbox. They expand to names the panel body also declares, the
+// collision a minifier is free to produce.
+const CAPS = { '\u0003': 'R0', '\u0004': 'B0', '\u0012': 'U', '\u0013': 'fn' };
+const expand = s => s.replace(/[\u0001-\u0008\u0012\u0013]/g, c => {
   if (!(c in CAPS)) throw new Error('payload uses unbound capture ' + c.charCodeAt(0));
   return CAPS[c];
 });
@@ -18,11 +21,12 @@ const mk = (type, props) => ({ type, props });
 const react = { jsx: mk, jsxs: mk, Fragment: 'Fragment' };
 const barrel = { XY: 'Section', m: 'Dropdown', Yh: 'Toggle' };
 
-// The two shapes take the payload in different forms and bind different names, which
-// is the whole of the difference between them.
+// The shapes take the payload in different forms and bind different names, which is the
+// whole of the difference between them. names lists components a form reads one by one.
 const FORMS = {
   component: { arg: 'component', react: 'i',  barrel: 'c'  },
   statement: { arg: 'statement', react: 'R0', barrel: 'B0' },
+  'statement-esm': { arg: 'statement-esm', react: 'R0', names: { B0: 'XY', U: 'm', fn: 'Yh' } },
 };
 
 function panel(emit, form) {
@@ -35,8 +39,10 @@ function panel(emit, form) {
   const SteamClient = {
     Apps: { SetAppLaunchOptions: (appid, opts) => written.push({ appid, opts }) },
   };
-  const build = new Function(f.react, f.barrel, 'SteamClient', src + '\nreturn MSCXOpts;');
-  return { render: build(react, barrel, SteamClient), written };
+  const names = f.names ? Object.keys(f.names) : [f.barrel];
+  const values = f.names ? names.map(n => barrel[f.names[n]]) : [barrel];
+  const build = new Function(f.react, ...names, 'SteamClient', src + '\nreturn MSCXOpts;');
+  return { render: build(react, ...values, SteamClient), written };
 }
 
 // Function components are resolved rather than recorded, so a check sees the nodes the

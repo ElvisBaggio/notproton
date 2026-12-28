@@ -482,8 +482,9 @@ struct PrefixStoreTests {
         let prefix = try #require(PrefixStore.all(libraries: [library]).first)
         // A freshly made directory has never had a wineserver, so the socket directory
         // named after its device and inode cannot exist.
-        #expect(PrefixStore.serverDirectory(of: prefix) != nil)
-        #expect(PrefixStore.isInUse(prefix) == false)
+        let root = dir.appending(path: "sockets")
+        #expect(PrefixStore.serverDirectory(of: prefix, root: root) != nil)
+        #expect(PrefixStore.isInUse(prefix, root: root) == false)
     }
 
     // Everything below needs the socket directory to be there, since a prefix whose directory

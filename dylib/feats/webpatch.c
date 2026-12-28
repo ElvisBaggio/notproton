@@ -20,6 +20,21 @@
 
 static _Thread_local char g_fallback_tool[128];
 
+// Stand for names a shape's binds read out of the chunk before any gate runs.
+#define NP_BOUND_DROPDOWN "\022"
+#define NP_BOUND_TOGGLE   "\023"
+#define NP_BOUND_MAX 2
+
+static _Thread_local char g_bound[NP_BOUND_MAX][64];
+
+// The text a non-capture placeholder stands for, or NULL for an ordinary character.
+static const char *placeholder(char c) {
+    if (c == NP_FALLBACK_TOOL[0]) return g_fallback_tool;
+    if (c == NP_BOUND_DROPDOWN[0]) return g_bound[0];
+    if (c == NP_BOUND_TOGGLE[0])   return g_bound[1];
+    return NULL;
+}
+
 typedef struct {
     const char *find;
     const char *replace;
@@ -54,9 +69,10 @@ static size_t match_at(const char *src, size_t len, size_t pos,
 
     size_t s = pos;
     for (const char *f = find; *f; f++) {
-        if (*f == NP_FALLBACK_TOOL[0]) {
-            size_t n = strlen(g_fallback_tool);
-            if (s + n > len || memcmp(src + s, g_fallback_tool, n) != 0) return 0;
+        const char *text = placeholder(*f);
+        if (text) {
+            size_t n = strlen(text);
+            if (s + n > len || memcmp(src + s, text, n) != 0) return 0;
             s += n;
             continue;
         }
@@ -115,8 +131,9 @@ static int out_put(np_out_t *o, const char *p, size_t n) {
 
 static int out_expand(np_out_t *o, const char *replace, const np_cap_t *caps) {
     for (const char *r = replace; *r; r++) {
-        if (*r == NP_FALLBACK_TOOL[0]) {
-            if (!out_put(o, g_fallback_tool, strlen(g_fallback_tool))) return 0;
+        const char *text = placeholder(*r);
+        if (text) {
+            if (!out_put(o, text, strlen(text))) return 0;
             continue;
         }
         int ci = cap_index((unsigned char)*r);
@@ -237,6 +254,13 @@ static int out_expand(np_out_t *o, const char *replace, const np_cap_t *caps) {
 #define NP_CX_OPTIONS_STATEMENT \
     "var MSCXOpts=" NP_CX_OPTIONS_BODY("np", NP_C3, NP_C4) ";"
 
+// The ES module build has no barrel to read the controls off, and its one-letter globals
+// can collide with the panel's own locals. Both go in as arguments under names no minifier
+// picks, resolved at render so the statement does not depend on module evaluation order.
+#define NP_CX_OPTIONS_STATEMENT_ESM \
+    "var MSCXOpts=MSCXp=>((MSCXr,MSCXc)=>(" NP_CX_OPTIONS_BODY("np", "MSCXr", "MSCXc") ")(MSCXp))" \
+    "(" NP_C3 ",{XY:" NP_C4 ",m:" NP_BOUND_DROPDOWN ",Yh:" NP_BOUND_TOGGLE "});"
+
 // 1.0.x saved settings without %command%, this migrates them.
 #define NP_LAUNCH_MIGRATION_RULE \
     "o=>{const T=/(?:[^\\s\"'\\\\]|\\\\[^]|\"(?:[^\"\\\\]|\\\\[^])*\"|'[^']*')+/g," \
@@ -338,12 +362,58 @@ static const np_gate_t g_gates_selecttool[] = {
       "the Windows version.\"", 1 },
 };
 
+// The selecttool page as the ES module build writes it. Gate order matches g_gates_selecttool.
+static const np_gate_t g_gates_selecttool_esm[] = {
+    // AppProperties Compatibility tab
+    { NP_C1 "()&&" NP_C2 ".push({title:" NP_C3 "(`#AppProperties_CompatibilityPage`)",
+      "true&&" NP_C2 ".push({title:" NP_C3 "(`#AppProperties_CompatibilityPage`)", 2 },
+    // Settings page Compatibility entry.
+    { "Compatibility:{visible:" NP_C1 "&&" NP_C2 "(),title:",
+      "Compatibility:{visible:" NP_C1 "&&true,title:", 1 },
+    { "function " NP_C1 "(" NP_C2 "){return(0," NP_C3 ".jsxs)(" NP_C4 ",{label:" NP_C5
+      "(`#Settings_SteamPlay_SteamPlay`),children:[(0," NP_C3 ".jsx)(" NP_C6 ",{details:" NP_C2 ".details}),"
+      "(0," NP_C3 ".jsx)(" NP_C7 ",{setting:`compat_show_all_tools`,label:" NP_C5
+      "(`#Settings_SteamPlay_ShowAll`),feature:" NP_C8 "})]})}",
+      NP_CX_OPTIONS_STATEMENT_ESM
+      "function " NP_C1 "(" NP_C2 "){return(0," NP_C3 ".jsxs)(" NP_C3 ".Fragment,{children:["
+      "(0," NP_C3 ".jsxs)(" NP_C4 ",{label:" NP_C5
+      "(`#Settings_SteamPlay_SteamPlay`),children:[(0," NP_C3 ".jsx)(" NP_C6 ",{details:" NP_C2 ".details}),"
+      "(0," NP_C3 ".jsx)(" NP_C7 ",{setting:`compat_show_all_tools`,label:" NP_C5
+      "(`#Settings_SteamPlay_ShowAll`),feature:" NP_C8 "})]}),"
+      "(0," NP_C3 ".jsx)(MSCXOpts,{details:" NP_C2 ".details})]})}", 1 },
+    { "get is_invalid_os_type(){return this.most_available_per_client_data.is_invalid_os_type}",
+      "get is_invalid_os_type(){return false}", 1 },
+    // Reminder banner for 32 bit Mac games
+    { NP_C1 ".is_invalid_os_type&&(0," NP_C2 ".jsx)(" NP_C3 ",{})",
+      "!" NP_C1 ".local_per_client_data?.installed&&"
+      NP_C1 ".most_available_per_client_data?.is_invalid_os_type&&"
+      "(0," NP_C2 ".jsx)(" NP_C3 ",{})", 1 },
+    { NP_C1 "(`#GameList_Entry_Invalid_OSType2`)",
+      "`Enable the Sikarugir tool under Properties > Compatibility to install and run "
+      "the Windows version.`", 1 },
+};
+
+// One place the chunk uses each control on its own, read for the name it is imported as.
+// The control is always capture 2.
+static const char *const g_binds_selecttool_esm[NP_BOUND_MAX] = {
+    // Dropdown without a field row around it
+    "(`#ClipExport_CodecLabel`)}),(0," NP_C1 ".jsx)(" NP_C2 ",{arrowClassName:",
+    // Labeled checkbox
+    "(0," NP_C1 ".jsx)(" NP_C2 ",{label:" NP_C3 "(`#LaunchOptionsDialog_Remember`),checked:",
+};
+
 static const np_gate_t g_fixes[] = {
     { "(\"#AddNonSteam_Filter_Exe_MacOS\"),rFilePatterns:[\"*.app\"]",
       "(\"#AddNonSteam_Filter_Exe_MacOS\"),rFilePatterns:[\"*.app\",\"*.exe\"]", 1 },
     { "{strFileTypeName:\"Image Files (*.tga,*.png)\",rFilePatterns:[\"*.tga\",\"*.png\"]}",
       "{strFileTypeName:\"Image Files (*.tga,*.png,*.exe)\","
       "rFilePatterns:[\"*.tga\",\"*.png\",\"*.exe\"]}", 1 },
+    // The same two filters as the ES module build writes them
+    { "(`#AddNonSteam_Filter_Exe_MacOS`),rFilePatterns:[`*.app`]",
+      "(`#AddNonSteam_Filter_Exe_MacOS`),rFilePatterns:[`*.app`,`*.exe`]", 1 },
+    { "{strFileTypeName:`Image Files (*.tga,*.png)`,rFilePatterns:[`*.tga`,`*.png`]}",
+      "{strFileTypeName:`Image Files (*.tga,*.png,*.exe)`,"
+      "rFilePatterns:[`*.tga`,`*.png`,`*.exe`]}", 1 },
     // Makes Steam's default compatibility tool setting work
     { "r=(0,s.q3)(()=>u.rV.settings.bCompatEnabled),a=function(e,t){const[r,i]=n.useState([]);"
       "return n.useEffect(()=>{SteamClient.Apps.GetAvailableCompatTools(e).then(i)},[e,t]),r}"
@@ -373,15 +443,53 @@ typedef struct {
     const char     *probe;
     const np_gate_t *gates;
     size_t          count;
+    const char *const *binds;  // NP_BOUND_MAX entries, or NULL when the gates need none
 } np_ui_shape_t;
 
 static const np_ui_shape_t g_shapes[] = {
     { NP_SHAPE_FORCETOOL,  "#AppProperties_CompatilibityForceTool",
-      g_gates_forcetool,  sizeof(g_gates_forcetool) / sizeof(g_gates_forcetool[0]) },
-    { NP_SHAPE_SELECTTOOL, "#AppProperties_Compat_SelectTool",
-      g_gates_selecttool, sizeof(g_gates_selecttool) / sizeof(g_gates_selecttool[0]) },
+      g_gates_forcetool,  sizeof(g_gates_forcetool) / sizeof(g_gates_forcetool[0]), NULL },
+    // The quotes are what tells the two builds of this page apart.
+    { NP_SHAPE_SELECTTOOL, "\"#AppProperties_Compat_SelectTool\"",
+      g_gates_selecttool, sizeof(g_gates_selecttool) / sizeof(g_gates_selecttool[0]), NULL },
+    { NP_SHAPE_SELECTTOOL_ESM, "`#AppProperties_Compat_SelectTool`",
+      g_gates_selecttool_esm, sizeof(g_gates_selecttool_esm) / sizeof(g_gates_selecttool_esm[0]),
+      g_binds_selecttool_esm },
 };
 #define NP_SHAPE_COUNT (sizeof(g_shapes) / sizeof(g_shapes[0]))
+
+int np_webpatch_shape_needs_routes(const char *shape) {
+    return shape && (strcmp(shape, NP_SHAPE_SELECTTOOL) == 0 ||
+                     strcmp(shape, NP_SHAPE_SELECTTOOL_ESM) == 0);
+}
+
+// Reads the names a shape's gates need from elsewhere in the chunk. Each anchor has to
+// appear exactly once, so a name is never guessed.
+static int resolve_binds(const np_ui_shape_t *shape, const char *src, size_t len) {
+    memset(g_bound, 0, sizeof(g_bound));
+    if (!shape->binds) return 1;
+
+    int ok = 1;
+    for (size_t b = 0; b < NP_BOUND_MAX; b++) {
+        size_t n = 0;
+        np_cap_t caps[NP_CAP_MAX];
+        for (size_t i = 0; i < len; ) {
+            size_t used = match_at(src, len, i, shape->binds[b], caps);
+            if (!used) { i++; continue; }
+            if (n++ == 0 && caps[1].len < sizeof(g_bound[b])) {
+                memcpy(g_bound[b], caps[1].at, caps[1].len);
+                g_bound[b][caps[1].len] = '\0';
+            }
+            i += used;
+        }
+        if (n != 1 || !g_bound[b][0]) {
+            NP_WARN("webpatch: [%s] bind %zu expected 1 occurrence, found %zu",
+                    shape->name, b, n);
+            ok = 0;
+        }
+    }
+    return ok;
+}
 
 static int has_suffix(const char *s, const char *suf) {
     size_t ls = strlen(s), lf = strlen(suf);
@@ -447,7 +555,7 @@ char *np_webpatch_transform(const uint8_t *src, size_t src_len, size_t *out_len,
         if (out_shape)
             *out_shape = shape->name;
 
-        int drifted = 0;
+        int drifted = !resolve_binds(shape, s, src_len);
         for (size_t g = 0; g < shape->count; g++) {
             size_t n = count_matches(s, src_len, shape->gates[g].find);
             if (n != (size_t)shape->gates[g].expect) {

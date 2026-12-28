@@ -1,8 +1,8 @@
 // Static signature check. Resolves every signature of a database against Mach-O files
 // on disk by the same resolver path the dylib uses, without dlopen: the arm64 slice
-// is laid out in anonymous memory and its classic rebase opcodes applied. No code from
+// is laid out in anonymous memory and its rebases (classic opcodes or chained fixups) applied. No code from
 // the image runs, so it is safe on a copy of a Steam library.
-// Limits: no chained fixups (rejected); selector slots hold the image's own strings,
+// Limits: only the plain 64-bit chained pointer formats; binds read as 0; selector slots hold the image's own strings,
 // which is what the resolver finds first at runtime too.
 // Usage: sigstatic [--emit out.tsv] <sigdb.json> <module>=<path> [...] [rtti:<mangled type> ...]
 // --emit writes name, anchor address and byte pattern per signature for sigprofile.py. A pattern
@@ -19,6 +19,7 @@
 #include "../core/macho.h"
 
 #include <mach-o/fat.h>
+#include <mach-o/fixup-chains.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,6 +44,53 @@ static uint64_t uleb(const uint8_t **p, const uint8_t *end) {
         if (!(b & 0x80)) break;
     }
     return v;
+}
+
+// Walks every fixup chain of a mapped image. On disk each slot packs its target with the
+// distance to the next one, so nothing in __DATA reads as a pointer until this has run.
+static int apply_chained(const char *path, const uint8_t *slice,
+                         const struct linkedit_data_command *cf, uint8_t *mem, uint64_t size) {
+    const struct dyld_chained_fixups_header *fh = (const void *)(slice + cf->dataoff);
+    const uint8_t *starts = (const uint8_t *)fh + fh->starts_offset;
+    const struct dyld_chained_starts_in_image *si = (const void *)starts;
+
+    for (uint32_t k = 0; k < si->seg_count; k++) {
+        if (!si->seg_info_offset[k]) continue;
+        const struct dyld_chained_starts_in_segment *ss =
+            (const void *)(starts + si->seg_info_offset[k]);
+        // With the image based at 0 a vmaddr and an image offset are the same number.
+        if (ss->pointer_format != DYLD_CHAINED_PTR_64 &&
+            ss->pointer_format != DYLD_CHAINED_PTR_64_OFFSET) {
+            fprintf(stderr, "%s: chained pointer format %u is not supported\n",
+                    path, ss->pointer_format);
+            return -1;
+        }
+        for (uint32_t pg = 0; pg < ss->page_count; pg++) {
+            uint16_t first = ss->page_start[pg];
+            if (first == DYLD_CHAINED_PTR_START_NONE) continue;
+            if (first & DYLD_CHAINED_PTR_START_MULTI) {
+                fprintf(stderr, "%s: multi-start fixup pages are not supported\n", path);
+                return -1;
+            }
+            uint64_t at = ss->segment_offset + (uint64_t)pg * ss->page_size + first;
+            for (;;) {
+                if (at + 8 > size) {
+                    fprintf(stderr, "%s: fixup chain leaves the image\n", path);
+                    return -1;
+                }
+                uint64_t raw = *(uint64_t *)(mem + at);
+                uint64_t next = (raw >> 51) & 0xFFF;
+                if (raw >> 63)
+                    *(uint64_t *)(mem + at) = 0;   // bind: nothing is loaded to bind to
+                else
+                    *(uint64_t *)(mem + at) = ((raw & 0xFFFFFFFFFULL) + (uint64_t)(uintptr_t)mem)
+                                            | ((raw >> 36) & 0xFF) << 56;
+                if (!next) break;
+                at += next * 4;
+            }
+        }
+    }
+    return 0;
 }
 
 static int load_static(const char *path, image_t *im) {
@@ -72,6 +120,7 @@ static int load_static(const char *path, image_t *im) {
     int nseg = 0;
     uint64_t lo = UINT64_MAX, hi = 0;
     const struct dyld_info_command *di = NULL;
+    const struct linkedit_data_command *cf = NULL;
     const uint8_t *c = (const uint8_t *)(h + 1);
     for (uint32_t i = 0; i < h->ncmds; i++) {
         const struct load_command *lc = (const void *)c;
@@ -85,12 +134,11 @@ static int load_static(const char *path, image_t *im) {
         } else if (lc->cmd == LC_DYLD_INFO_ONLY || lc->cmd == LC_DYLD_INFO) {
             di = (const void *)c;
         } else if (lc->cmd == LC_DYLD_CHAINED_FIXUPS) {
-            fprintf(stderr, "%s: chained fixups are not supported\n", path);
-            return -1;
+            cf = (const void *)c;
         }
         c += lc->cmdsize;
     }
-    if (lo != 0 || !di) { fprintf(stderr, "%s: unexpected layout\n", path); return -1; }
+    if (lo != 0 || (!di && !cf)) { fprintf(stderr, "%s: unexpected layout\n", path); return -1; }
 
     uint8_t *mem = mmap(NULL, hi, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
     if (mem == MAP_FAILED) return -1;
@@ -98,9 +146,12 @@ static int load_static(const char *path, image_t *im) {
         if (segs[i]->filesize)
             memcpy(mem + segs[i]->vmaddr, slice + segs[i]->fileoff, segs[i]->filesize);
 
+    if (cf && apply_chained(path, slice, cf, mem, hi) != 0) return -1;
+
     // Rebase: on-disk pointers are unslid addresses.
     intptr_t slide = (intptr_t)mem;
-    const uint8_t *p = slice + di->rebase_off, *end = p + di->rebase_size;
+    const uint8_t *p = di ? slice + di->rebase_off : slice;
+    const uint8_t *end = di ? p + di->rebase_size : p;
     uint64_t seg = 0, off = 0;
     while (p < end) {
         uint8_t op = *p & 0xF0, imm = *p & 0x0F;

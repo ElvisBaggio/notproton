@@ -136,6 +136,10 @@ static void instrument_oslist_override_gate(void *address, void *ctx_) {
 #define TOOL_VERSION_OFF      0x04
 #define TOOL_COMMANDLINE_OFF  0x18
 #define TOOL_DEPENDENCY_OFF   0x20
+// Where the front fields moved, the dependency is worked out from a default and the
+// manifest's require_tool_appid, which sit right after it.
+#define TOOL_DEPENDENCY_DEFAULT_OFF  0x24
+#define TOOL_DEPENDENCY_REQUIRED_OFF 0x28
 
 // Proton targets linux with no macOS depot, so the depot lookup fails. Rewriting
 // the tool to appid zero points the launch builder at the local tool
@@ -153,11 +157,15 @@ static void instrument_resolver_local_redirect(void *address, void *ctx_) {
         return;
 
     const char *tool_dir = np_compat_tool_dir();
-    if (!tool_dir)
+    if (!tool_dir || !np_compat_tool_layout_known())
         return;
 
     *(uint32_t *)(tool + TOOL_VERSION_OFF)     = 2;
     *(uint32_t *)(tool + TOOL_DEPENDENCY_OFF)  = 0;
+    if (np_compat_tool_off(COMPAT_TOOL_FRONT_OFF) > TOOL_DEPENDENCY_REQUIRED_OFF) {
+        *(uint32_t *)(tool + TOOL_DEPENDENCY_DEFAULT_OFF)  = 0;
+        *(uint32_t *)(tool + TOOL_DEPENDENCY_REQUIRED_OFF) = 0;
+    }
     *(uint32_t *)(tool + np_compat_tool_off(COMPAT_TOOL_APPID_OFF)) = 0;
     *(const char **)(tool + np_compat_tool_off(COMPAT_TOOL_INSTALL_OFF)) = tool_dir;
     *(const char **)(tool + TOOL_COMMANDLINE_OFF) = np_compat_tool_commandline();

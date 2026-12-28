@@ -1,6 +1,6 @@
 // The payload is a macro, so the unit under test is included rather than linked.
-// Both forms come from one body, which is what makes the checks that run against
-// this output speak for both page shapes at once.
+// All forms come from one body, which is what makes the checks that run against
+// this output speak for every page shape at once.
 #include "../../feats/webpatch.c"
 
 #include <stdio.h>
@@ -18,10 +18,14 @@ int main(int argc, char **argv) {
         fputs(NP_CX_OPTIONS_STATEMENT, stdout);
         return 0;
     }
+    if (argc == 2 && strcmp(argv[1], "statement-esm") == 0) {
+        fputs(NP_CX_OPTIONS_STATEMENT_ESM, stdout);
+        return 0;
+    }
     if (argc == 2 && strcmp(argv[1], "migration") == 0) {
         fputs(NP_LAUNCH_MIGRATION, stdout);
         return 0;
     }
-    fputs("usage: emit component|statement|migration\n", stderr);
+    fputs("usage: emit component|statement|statement-esm|migration\n", stderr);
     return 2;
 }

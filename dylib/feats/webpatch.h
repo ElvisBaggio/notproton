@@ -13,9 +13,15 @@ void np_webpatch_set_fallback_tool(const char *name);
 
 // The compat UIs, named so a caller can compare against the table rather than a literal
 // of its own that a rename would leave behind. forcetool calls SpecifyCompatTool straight
-// out; selecttool reads its list from the CompatManager routes.
-#define NP_SHAPE_FORCETOOL  "forcetool"
-#define NP_SHAPE_SELECTTOOL "selecttool"
+// out; selecttool reads its list from the CompatManager routes. selecttool-esm is the same
+// page after Valve moved SteamUI to an ES module bundler (December 2026), which writes
+// strings as template literals and imports components by name instead of off a barrel.
+#define NP_SHAPE_FORCETOOL      "forcetool"
+#define NP_SHAPE_SELECTTOOL     "selecttool"
+#define NP_SHAPE_SELECTTOOL_ESM "selecttool-esm"
+
+// Whether a shape's tool list comes from the CompatManager routes.
+int np_webpatch_shape_needs_routes(const char *shape);
 
 // `out_shape` is optional and names the compat UI the chunk carried, so a caller can tell
 // which page it just served without probing the bytes a second time. It is set whenever a

@@ -38,6 +38,61 @@ Um harness descartável reutilizou `np_load_profile`/`np_free_profile`, `sigdb.c
 
 `make sigdb-fixtures` e `anchorcheck` completos são **NOT RUN**: carregam bibliotecas Steam por `dlopen`, que pode executar construtores. Não há gerador de perfil no repositório; preencher build/endereço/bytes a partir de perfil antigo seria inferência. A geração/validação exata requer análise específica dos binários e fica pendente para uma etapa com escopo apropriado. Nenhum perfil foi renomeado/copiado como se fosse do build atual, nenhuma biblioteca Steam foi carregada e nenhum hook/injeção foi instalado nesta execução.
 
+## Perfil 1798075442 (claude, opus `claude-opus-5-6`, 2026-12-28)
+
+**Situação: estático, `anchorcheck` real, carga no Steam e um jogo rodando: PASS.** Prova de jogo limitada ao GHPC em uma sessão; reabertura com save carregado, PEAK e Wildlands não foram testados neste build.
+
+**Steam real** (2026-12-28 15:12, hora local): Install concluído; `notproton.log` com 16/16 e 2/2 assinaturas, hooks 9/9 e 2/2, layout +16/+8 (nome em 0x48) e webpatch `[selecttool-esm] 6 gates, 3 fixes applied`; `compat_log` com `Registering tool notproton-sikarugir-11.0-r0, AppID 0`; trocar e desfazer a ferramenta pelo menu do GHPC (1705180) chegou ao cliente. O GHPC foi baixado como jogo de Windows e lançado pelo NotProton às 15:15:10, mas saiu com código 1: o Wine recusou `/tmp/.wine-501` com modo 0755, criada na véspera por `PrefixesModelTests`. A pasta foi removida e o teste agora a cria com 0700.
+
+**Jogo real** (2026-12-28, hora local): segunda abertura do GHPC, 15:38:09 a 15:41:24, lançada por `compatibilitytools.d/notproton-sikarugir-11.0-r0/run`. Elvis confirmou que rodou. `notproton-run.log` termina em `Sikarugir shim exited status=0`; o `Player.log` registra a API da Steam carregada com a conta e cerca de 5.400 quadros; ao fechar, o Steam Cloud subiu `GHPC_data.sav` com `result OK`. O `Player.log` traz exceções internas do renderizador do jogo (`InstancedMeshRenderer`), cuja causa não foi investigada.
+
+**Revisão do Codex** (2026-12-28, pedida pelo Elvis; ajustes no PR #66):
+
+- *Teste isolado.* `PrefixesModelTests` e `PrefixStoreTests` usam uma pasta de sockets própria, dentro do diretório temporário do teste. Nada mais é criado em `/tmp/.wine-<uid>`: modo, data e conteúdo da pasta real ficaram iguais antes e depois da suíte inteira, e a lista de `compatdata` também.
+- *Tolerância de 8 bytes removida.* Ela aceitava um deslocamento de até 8 sem ler o nome, supondo o nome em 0x40. Um crescimento de 8 pode estar antes ou depois do nome, e só o offset do nome separa os dois casos; este build cresceu 8 em cada lugar. Agora qualquer deslocamento sem leitura do nome é recusado. Sem deslocamento, a leitura é dispensável: o nome fica antes de `install`. Os clientes 1791686101 e 1798075442 têm o nome lido, então nada muda neles (sonda refeita nos dois binários, mesma tabela abaixo). Não há binário dos perfis mais antigos para conferir; se a leitura falhar neles, o NotProton deixa de registrar a ferramenta em vez de arriscar.
+- *Testes negativos.* Deslocamento de 8 sem função de registro, sem leitura do nome, sem appid depois do nome, entrada que encolheu com e sem nome. Contra a sonda anterior, 4 deles falham; contra a nova, todos passam.
+- *Suíte Swift completa* com o payload montado (ponte, `notproton-rawmouse.dylib` fixada `39d6aeed…`): `swift test --no-parallel --manifest-cache none`, 457 testes em 53 suítes, 0 falhas, uma só execução, 37 s. Um dos 457 é pulado por padrão (`Real rebuild`, exige `NOTPROTON_TEST_WINE=1` e roda o Wine de verdade). As 16 suítes C também passam.
+- *CI.* `full app build` falha em "Stage the app payload" porque `scratch/sikarugir/bridge` não existe no runner. É a mesma falha da `main` desde outubro (por exemplo, a execução 38338213969) e não vem deste PR; fica em card próprio.
+- *App instalado.* O de `/Applications` é anterior a estes ajustes. O caminho alterado não é percorrido no 1798075442, porque o nome é lido; por isso a validação manual vale para ele sem reinstalar.
+
+**Validação manual dispensada** por decisão do Elvis (2026-12-28). Não foram feitos: sessão de 15 minutos no GHPC, reabertura com save carregado, PEAK e Wildlands. A prova de jogo deste build continua sendo a sessão de cerca de 3 minutos do GHPC descrita acima.
+
+**Em aberto.** Elvis relatou que o Steam não deixava instalar o GHPC; o download só começou depois de escolher e desfazer a ferramenta no menu. Hipótese, não provada: a disponibilidade do jogo é calculada antes de o NotProton ligar a camada de compatibilidade e só é refeita quando o mapeamento muda.
+
+**anchorcheck real** (2026-12-28 13:36, hora local; Steam fechado; dylibs instalados com os mesmos SHA-256 das cópias): `./out/anchorcheck signatures/macos.arm64/1798075442.json` → 18 âncoras resolvidas, 18/18 endereços, 8/8 vptrs, fallback só por padrão com 0 erros; exit 0. Log `scratch/anchorcheck-1798075442.log` (`e4beacd6d5542e0e…`).
+
+**Build ativo.** Canal `publicbeta`, instalado em 2026-12-27 23:22 (hora local). O update trocou o `/Applications/Steam.app` e com ele saiu a injeção. O build anterior, 1795048523, também não tinha perfil. O canal estável não foi verificado.
+
+**Cópias** (`scratch/steam-1798075442/`, ignorado; Steam só lido): `steamclient.dylib` `3c81ab874d4adf452fbcb24d6ff7885ffda080dc72b3a64b11101ffcce269aab`, `steamui.dylib` `cd6ee6d876c7e01f0d17ede067f321a5bbcaee211756961824ddef8fa7585f1d`. `signatures/macos.arm64/1798075442.json`: `d9d18749ff67ad17c0a3bbde7b343994be57ca920a8101ba92e61ec0d93d4978`.
+
+**O que a Valve mudou, e o conserto.**
+
+1. *Formato dos binários.* `LC_DYLD_CHAINED_FIXUPS` no lugar de `LC_DYLD_INFO_ONLY`; o `sigstatic` recusava e agora aplica os dois.
+2. *Assinaturas.* As 18 âncoras do 1791686101 resolvem; 14 padrões casam e 4 foram refeitos (`YldRegisterTool`, `oslist_gate`, `local_redirect`, `ShortcutIconRender`).
+3. *Entrada de ferramenta do `CCompatManager`.* Entraram 8 bytes logo depois da dependência (0x20), além dos 8 que já existiam antes de `install`. O nome foi de 0x40 para 0x48. Com os offsets fixos antigos, o cliente recebe a ferramenta sem nome: no 1795048523 o `compat_log` tem `Registering tool , AppID 0`.
+
+| campo | base | 1791686101 | 1798075442 |
+|---|---|---|---|
+| dependência efetiva | 0x20 | 0x20 | 0x20 |
+| dependência padrão / `require_tool_appid` | não há | não há | 0x24 / 0x28 |
+| `unlisted` | 0x24 | 0x24 | 0x2c |
+| flags (`use_tool_subprocess_reaper`) | 0x28 | 0x28 | 0x30 |
+| `filter_exclusive_priority` | 0x38 | 0x38 | 0x40 |
+| nome | 0x40 | 0x40 | 0x48 |
+| exibição | 0x50 | 0x50 | 0x58 |
+| install / appid | 0x58 / 0x60 | 0x60 / 0x68 | 0x68 / 0x70 |
+| from / to oslist | 0x70 / 0x78 | 0x78 / 0x80 | 0x80 / 0x88 |
+| plataformas | 0x80 | 0x88 | 0x90 |
+| tamanho da entrada | 0x130 | 0x138 | 0x140 |
+
+   `np_compat_probe_tool_layout` passou a ler o offset do nome na abertura do `YldRegisterTool` e a confrontar o appid com o do resolvedor. Se discordarem, nenhuma ferramenta é registrada nem listada. Os campos entre a dependência e o nome não têm leitura própria: supõe-se que andam junto com o nome, o que o parser do manifesto confirma neste build. Conferir de novo no próximo.
+
+4. *Interface.* O SteamUI virou módulo ES e os componentes são importados pelo nome, então os gates antigos não casavam. A forma `selecttool-esm` do webpatch descobre os nomes minificados no próprio arquivo. O chunk vivo é `chunk~5ad53110ba.js`; o `chunk~2dcc5aaf7.js` é sobra de setembro e dá um falso "aplicado".
+
+**Resultado estático.** `sigstatic`: 18/18 por âncora, padrão e endereço iguais, 8/8 vptrs, 0 problemas. Regressão: o perfil 1791686101 contra os binários dele segue com 0 problemas. Controle negativo: o perfil 1791686101 contra o build novo dá 18 problemas. Verificação independente (Python, sem o resolvedor): cada padrão ocorre uma única vez em `__TEXT`, no endereço do perfil. A sonda de layout, compilada do `compat.c` e rodada sobre as fatias em disco, dá a tabela acima para os dois builds. Webpatch no chunk vivo: 6 gates e 3 fixes, e o resultado passa em `node --check`.
+
+**Limite conhecido.** `instrument_oslist_override_gate` e a confirmação pelo oslist supõem a ferramenta em `x21`; o compilador usa `x22` desde o 1791686101 e `x24` aqui. Só o appid no log sai errado e a confirmação extra não acontece.
+
 ## Perfil 1791686101 (claude, opus `claude-opus-5-5`, 2026-10-11)
 
 **Build ativo.** O canal beta (`package/beta` = `publicbeta`) aplicou às 16:18:46 um update pendente (`bootstrap_log`: "uninstalled manifest found … Found pending update"); `steam_client_publicbeta_signed-2_osx.manifest` passou a declarar um único `"version" "1791686101"`. O "Block Steam client updates" estava ligado: ele bloqueia downloads novos, mas não a aplicação de um pacote já baixado (provavelmente baixado de madrugada, quando o bloqueio ficou desligado no T10). O Install recusou com "Steam build 1791686101 requires exactly one matching signature profile".
