@@ -40,9 +40,11 @@ Um harness descartável reutilizou `np_load_profile`/`np_free_profile`, `sigdb.c
 
 ## Perfil 1798075442 (claude, opus `claude-opus-5-6`, 2026-12-28)
 
-**Situação: estático, `anchorcheck` real e carga no Steam PASS.** Jogo rodando ainda sem prova. Não declarar compatível antes disso.
+**Situação: estático, `anchorcheck` real, carga no Steam e um jogo rodando: PASS.** Prova de jogo limitada ao GHPC em uma sessão; reabertura com save carregado, PEAK e Wildlands não foram testados neste build.
 
 **Steam real** (2026-12-28 15:12, hora local): Install concluído; `notproton.log` com 16/16 e 2/2 assinaturas, hooks 9/9 e 2/2, layout +16/+8 (nome em 0x48) e webpatch `[selecttool-esm] 6 gates, 3 fixes applied`; `compat_log` com `Registering tool notproton-sikarugir-11.0-r0, AppID 0`; trocar e desfazer a ferramenta pelo menu do GHPC (1705180) chegou ao cliente. O GHPC foi baixado como jogo de Windows e lançado pelo NotProton às 15:15:10, mas saiu com código 1: o Wine recusou `/tmp/.wine-501` com modo 0755, criada na véspera por `PrefixesModelTests`. A pasta foi removida e o teste agora a cria com 0700.
+
+**Jogo real** (2026-12-28, hora local): segunda abertura do GHPC, 15:38:09 a 15:41:24, lançada por `compatibilitytools.d/notproton-sikarugir-11.0-r0/run`. Elvis confirmou que rodou. `notproton-run.log` termina em `Sikarugir shim exited status=0`; o `Player.log` registra a API da Steam carregada com a conta e cerca de 5.400 quadros; ao fechar, o Steam Cloud subiu `GHPC_data.sav` com `result OK`. O `Player.log` traz exceções internas do renderizador do jogo (`InstancedMeshRenderer`), cuja causa não foi investigada.
 
 **Em aberto.** Elvis relatou que o Steam não deixava instalar o GHPC; o download só começou depois de escolher e desfazer a ferramenta no menu. Hipótese, não provada: a disponibilidade do jogo é calculada antes de o NotProton ligar a camada de compatibilidade e só é refeita quando o mapeamento muda.
 
