@@ -131,6 +131,13 @@ static void selfcheck(void) {
         }
         for (size_t i = 0; i < S->count; i++)
             check_gate(nm, i, &S->gates[i], S->gates, S->count);
+        // Without binds a bound name expands to nothing and leaves a syntax error behind.
+        for (size_t i = 0; i < S->count; i++)
+            if (!S->binds && strpbrk(S->gates[i].replace, NP_BOUND_DROPDOWN NP_BOUND_TOGGLE))
+                wrong("[%s] gate %zu uses a bound name the shape never binds", nm, i);
+        for (size_t b = 0; S->binds && b < NP_BOUND_MAX; b++)
+            if (!strstr(S->binds[b], NP_C2))
+                wrong("[%s] bind %zu captures no name", nm, b);
         total += S->count;
     }
 
@@ -225,10 +232,13 @@ static int extract(const char *chunk, const char *out_path) {
 
     const size_t pad = 160;
     np_cap_t caps[NP_CAP_MAX];
-    for (size_t g = 0; g < S->count; g++) {
+    size_t binds = S->binds ? NP_BOUND_MAX : 0;
+    for (size_t g = 0; g < S->count + binds; g++) {
+        const char *find = g < S->count ? S->gates[g].find : S->binds[g - S->count];
+        int expect = g < S->count ? S->gates[g].expect : 1;
         size_t hits = 0;
         for (size_t i = 0; i < len; ) {
-            size_t used = match_at((const char *)buf, len, i, S->gates[g].find, caps);
+            size_t used = match_at((const char *)buf, len, i, find, caps);
             if (!used) { i++; continue; }
             size_t from = i > pad ? i - pad : 0;
             size_t to   = i + used + pad < len ? i + used + pad : len;
@@ -237,9 +247,9 @@ static int extract(const char *chunk, const char *out_path) {
             hits++;
             i += used;
         }
-        if (hits != (size_t)S->gates[g].expect) {
+        if (hits != (size_t)expect) {
             fprintf(stderr, "[%s] gate %zu found %zu times in %s, table expects %d\n",
-                    S->name, g, hits, chunk, S->gates[g].expect);
+                    S->name, g, hits, chunk, expect);
             fclose(o); free(buf);
             return 1;
         }

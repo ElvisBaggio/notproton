@@ -18,30 +18,42 @@
 #define COMPAT_PLATFORM_WINDOWS  0x1
 #define COMPAT_PLATFORM_MACOS    0x2
 
-// Tool entry fields ahead of the insertion point. These never move.
+// Every tool entry offset below is the baseline one. Read live values through
+// np_compat_tool_off, because Valve has inserted fields in two places so far: ahead
+// of install (1791686101) and right after the tool dependency (1798075442).
+
+// First field past the front insertion point. Everything below it never moved.
+#define COMPAT_TOOL_FRONT_OFF       0x24
+
+// Fields from the front insertion point up to install.
 #define COMPAT_TOOL_GATE_FLAGS_OFF  0x24
 #define COMPAT_TOOL_GATE_HIDDEN     0x1
 #define COMPAT_TOOL_PRIORITY_OFF    0x38
 #define COMPAT_TOOL_DISPLAY_OFF     0x50
 
-// Tool entry fields at or past the insertion point. These are the baseline the
-// probed shift is measured against. Read live values through np_compat_tool_off.
+// Fields from install onward.
 #define COMPAT_TOOL_INSTALL_OFF     0x58
 #define COMPAT_TOOL_APPID_OFF       0x60
 #define COMPAT_TOOL_PLATFORM_OFF    0x80
 
-// Reads live field offsets from the appid and install-dir gates. Returns 0 when
-// the two disagree about how far the struct shifted. The oslist gate is optional
-// and corroborates the result at the far end.
-int np_compat_probe_tool_layout(uintptr_t appid_gate, uintptr_t oslist_gate);
+// Reads live field offsets from the appid and install-dir gates, and the name's from
+// YldRegisterTool. Returns 0 when they disagree about how the struct moved, and from
+// then on no tool entry is read or registered. The oslist gate is optional and
+// corroborates the result at the far end.
+int np_compat_probe_tool_layout(uintptr_t appid_gate, uintptr_t oslist_gate,
+                                uintptr_t yld_register_tool);
+
+// False once a probe has refused the layout. A name read from the wrong place is not
+// a string, so nothing may walk the manager's tools while this is false.
+bool np_compat_tool_layout_known(void);
 
 // Reads the enabled-flag offset from BIsCompatibilityToolEnabled. Returns 0
 // when the flag cannot be located, leaving the baseline in place.
 int np_compat_probe_enabled_off(uintptr_t bis_enabled);
 uint32_t np_compat_enabled_off(void);
 
-// Live position of a field by its reference offset. Fields ahead of the
-// insertion point come back unchanged.
+// Live position of a field by its reference offset. Fields ahead of both
+// insertion points come back unchanged.
 uint32_t np_compat_tool_off(uint32_t reference_off);
 
 // Live stride of the manager's tool array.

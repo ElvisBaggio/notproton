@@ -34,7 +34,7 @@ O seu app Sikarugir original **nunca é alterado**: tudo acontece na cópia em
 |---|---|
 | Mac | Apple Silicon, macOS 15 ou mais novo |
 | Rosetta 2 | `softwareupdate --install-rosetta --agree-to-license` |
-| Steam do macOS | Um build com perfil de assinaturas em `signatures/macos.arm64/` (hoje: 1790904859, 1791415817 e 1791592380). Se o Steam atualizar para um build sem perfil, o app **recusa instalar** até existir um perfil novo. |
+| Steam do macOS | Um build com perfil de assinaturas em `signatures/macos.arm64/` (o mais novo hoje: 1798075442). Se o Steam atualizar para um build sem perfil, o app **recusa instalar** até existir um perfil novo. |
 | Sikarugir | Um app (wrapper) criado com o motor **Sikarugir 11.0 revision 0** (`WS12WineSikarugir11.0`) |
 
 ## Preciso configurar algo no Sikarugir?

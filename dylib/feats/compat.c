@@ -72,7 +72,14 @@ static int ensure_dir(const char *path) {
     return mkdir(path, 0755);
 }
 
+// How far the fields from install onward moved, and how far the ones between the front
+// insertion point and install did.
 static int32_t g_tool_shift;
+static int32_t g_tool_front_shift;
+static bool    g_tool_layout_refused;
+
+// The largest tail shift seen on a client whose front fields had not moved.
+#define COMPAT_TOOL_TAIL_ONLY_MAX 8
 
 // LDR Wt,[X0,#imm]. Writes the byte offset and destination register.
 static int ldr32_from_x0(uint32_t w, uint32_t *off, uint32_t *rt) {
@@ -102,10 +109,24 @@ static int ldrb_from(uint32_t w, uint32_t base, uint32_t *off) {
     return 1;
 }
 
-// MOV Xd,X0, which assembles as ORR Xd,XZR,X0. Writes the destination register.
-static int mov_from_x0(uint32_t w, uint32_t *rd) {
-    if ((w & 0xFFFFFFE0u) != 0xAA0003E0u) return 0;
+// MOV Xd,Xm, which assembles as ORR Xd,XZR,Xm. Writes the destination register.
+static int mov_from(uint32_t w, uint32_t rm, uint32_t *rd) {
+    if ((w & 0xFFFFFFE0u) != (0xAA0003E0u | (rm << 16))) return 0;
     *rd = w & 0x1Fu;
+    return 1;
+}
+
+static int mov_from_x0(uint32_t w, uint32_t *rd) {
+    return mov_from(w, 0, rd);
+}
+
+// LDR Xt,[Xn,#imm]! for a named base register, positive offsets only.
+static int ldr64_pre_from(uint32_t w, uint32_t base, uint32_t *off) {
+    if ((w & 0xFFE00C00u) != 0xF8400C00u) return 0;
+    if (((w >> 5) & 0x1Fu) != base) return 0;
+    uint32_t imm = (w >> 12) & 0x1FFu;
+    if (imm & 0x100u) return 0;
+    *off = imm;
     return 1;
 }
 
@@ -147,7 +168,37 @@ static int probe_oslist_offsets(uintptr_t oslist_gate, uint32_t base,
     return 2;
 }
 
-int np_compat_probe_tool_layout(uintptr_t appid_gate, uintptr_t oslist_gate) {
+// YldRegisterTool logs the name and appid of the tool it was handed before anything
+// else. The tool arrives in X1, is parked twice, and the name load leaves the second
+// copy pointing at the name, so the appid load that follows is relative to it.
+// Returns 0 when the opening does not have that shape.
+static int probe_name_offset(uintptr_t yld, uint32_t *name_off, uint32_t *appid_off) {
+    if (!yld) return 0;
+
+    uint32_t tool = 0, copy = 0;
+    int stage = 0;
+    for (uintptr_t pc = yld; pc < yld + 0x90; pc += 4) {
+        uint32_t w = *(const uint32_t *)pc;
+        uint32_t rd;
+        if (stage == 0 && mov_from(w, 1, &rd)) {
+            tool = rd;
+            stage = 1;
+        } else if (stage == 1 && mov_from(w, tool, &rd)) {
+            copy = rd;
+            stage = 2;
+        } else if (stage == 2 && ldr64_pre_from(w, copy, name_off)) {
+            stage = 3;
+        } else if (stage == 3 && (w & 0xFFC00000u) == 0xB9400000u
+                   && ((w >> 5) & 0x1Fu) == copy) {
+            *appid_off = *name_off + ((w >> 10) & 0xFFFu) * 4u;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int probe_tool_layout(uintptr_t appid_gate, uintptr_t oslist_gate,
+                             uintptr_t yld_register_tool) {
     if (!appid_gate) return 0;
 
     uint32_t appid_off, rt;
@@ -202,12 +253,52 @@ int np_compat_probe_tool_layout(uintptr_t appid_gate, uintptr_t oslist_gate) {
                from_off, to_off, by_appid);
     }
 
-    g_tool_shift = by_appid;
-    if (g_tool_shift)
+    // The priority and the unlisted flag sit between the front insertion point and
+    // the name with nothing here to read them from, so they are taken to move with it.
+    int32_t  by_name  = 0;
+    uint32_t name_off = 0, name_appid_off = 0;
+    if (probe_name_offset(yld_register_tool, &name_off, &name_appid_off)) {
+        by_name = (int32_t)name_off - COMPAT_TOOL_NAME_OFF;
+        if (name_appid_off != appid_off || by_name < 0 || by_name > by_appid) {
+            NP_ERR("np_compat_probe_tool_layout: the name is at 0x%x and the appid at "
+                   "0x%x by YldRegisterTool, but at 0x%x by the resolver",
+                   name_off, name_appid_off, appid_off);
+            return 0;
+        }
+    } else if (by_appid > COMPAT_TOOL_TAIL_ONLY_MAX) {
+        NP_ERR("np_compat_probe_tool_layout: tool fields moved %+d and the name's own "
+               "offset cannot be read from YldRegisterTool at 0x%lx",
+               by_appid, (unsigned long)yld_register_tool);
+        return 0;
+    } else {
+        NP_WARN("np_compat_probe_tool_layout: no name load in YldRegisterTool at 0x%lx, "
+                "so the name is taken to be at the baseline",
+                (unsigned long)yld_register_tool);
+    }
+
+    g_tool_shift       = by_appid;
+    g_tool_front_shift = by_name;
+    if (g_tool_shift || g_tool_front_shift)
         NP_LOG("np_compat_probe_tool_layout: tool fields from install onward are "
-               "%+d from the baseline (appid 0x%x, install 0x%x)",
-               g_tool_shift, appid_off, install_off);
+               "%+d from the baseline (appid 0x%x, install 0x%x), and those ahead of "
+               "it %+d (name 0x%x)",
+               g_tool_shift, appid_off, install_off, g_tool_front_shift,
+               np_compat_tool_off(COMPAT_TOOL_NAME_OFF));
     return 1;
+}
+
+int np_compat_probe_tool_layout(uintptr_t appid_gate, uintptr_t oslist_gate,
+                                uintptr_t yld_register_tool) {
+    int ok = probe_tool_layout(appid_gate, oslist_gate, yld_register_tool);
+    g_tool_layout_refused = !ok;
+    if (!ok)
+        NP_ERR("np_compat_probe_tool_layout: the tool layout is not known, so no tool "
+               "is registered or listed");
+    return ok;
+}
+
+bool np_compat_tool_layout_known(void) {
+    return !g_tool_layout_refused;
 }
 
 // The manager is a much larger object than a tool entry and grows in the middle,
@@ -266,7 +357,9 @@ uint32_t np_compat_enabled_off(void) {
 }
 
 uint32_t np_compat_tool_off(uint32_t reference_off) {
-    if (reference_off < COMPAT_TOOL_INSTALL_OFF) return reference_off;
+    if (reference_off < COMPAT_TOOL_FRONT_OFF) return reference_off;
+    if (reference_off < COMPAT_TOOL_INSTALL_OFF)
+        return (uint32_t)((int32_t)reference_off + g_tool_front_shift);
     return (uint32_t)((int32_t)reference_off + g_tool_shift);
 }
 
@@ -736,10 +829,13 @@ void *np_compat_manager(void) {
 int np_compat_app_runs_tool(uint32_t appid) {
     const uint8_t *tool = np_compat_tool_for_app(g_manager, appid);
 
-    return tool && is_tool_name(*(const char *const *)(tool + COMPAT_TOOL_NAME_OFF));
+    return tool && np_compat_tool_layout_known()
+        && is_tool_name(*(const char *const *)(tool + np_compat_tool_off(COMPAT_TOOL_NAME_OFF)));
 }
 
 static void *find_tool(void *compat_mgr, const char *wanted) {
+    if (!np_compat_tool_layout_known())
+        return NULL;
     uint8_t *base = (uint8_t *)compat_mgr;
     uint8_t *array = *(uint8_t **)(base + COMPAT_MANAGER_TOOL_ARRAY_OFF);
     uint32_t count = *(uint32_t *)(base + COMPAT_MANAGER_TOOL_COUNT_OFF);
@@ -755,7 +851,7 @@ static void *find_tool(void *compat_mgr, const char *wanted) {
 
     for (uint32_t i = 0; i < count; i++) {
         uint8_t *entry = array + (size_t)i * np_compat_tool_stride();
-        const char *name = *(const char **)(entry + COMPAT_TOOL_NAME_OFF);
+        const char *name = *(const char **)(entry + np_compat_tool_off(COMPAT_TOOL_NAME_OFF));
         if (name && strcmp(name, wanted) == 0)
             return entry;
     }
@@ -770,7 +866,7 @@ void np_compat_register_tools(void *compat_mgr) {
     if (compat_mgr)
         g_manager = compat_mgr;
 
-    if (registered || !compat_mgr || !g_yld_register_tool)
+    if (registered || !compat_mgr || !g_yld_register_tool || !np_compat_tool_layout_known())
         return;
     registered = 1;
     load_tool_list_once();
@@ -800,9 +896,9 @@ void np_compat_register_tools(void *compat_mgr) {
 
         uint8_t *tool = buffers[i];
         memset(tool, 0, sizeof(buffers[i]));
-        *(uint32_t *)(tool + COMPAT_TOOL_FLAGS_OFF)      = COMPAT_TOOL_FLAG_NO_APP;
-        *(const char **)(tool + COMPAT_TOOL_NAME_OFF)    = t->name;
-        *(const char **)(tool + COMPAT_TOOL_DISPLAY_OFF) = t->display;
+        *(uint32_t *)(tool + np_compat_tool_off(COMPAT_TOOL_FLAGS_OFF)) = COMPAT_TOOL_FLAG_NO_APP;
+        *(const char **)(tool + np_compat_tool_off(COMPAT_TOOL_NAME_OFF)) = t->name;
+        *(const char **)(tool + np_compat_tool_off(COMPAT_TOOL_DISPLAY_OFF)) = t->display;
         *(const char **)(tool + np_compat_tool_off(COMPAT_TOOL_INSTALL_OFF)) = t->dir;
         *(uint32_t *)(tool + np_compat_tool_off(COMPAT_TOOL_APPID_OFF)) = 0;
         *(const char **)(tool + np_compat_tool_off(COMPAT_TOOL_FROM_OSLIST_OFF)) = from_oslist;

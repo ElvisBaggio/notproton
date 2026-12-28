@@ -13,6 +13,8 @@
 static uint8_t fake_manager[0x800];
 static uint8_t fake_entries[8 * 0x200];
 static int32_t stub_tool_shift;
+static int32_t stub_front_shift;
+static bool stub_layout_unknown;
 static uint32_t stub_enabled_off_val;
 static uint32_t stub_platforms_val;
 static int stub_would_force_val;
@@ -27,11 +29,14 @@ static const char *last_map_tool;
 void *np_compat_manager(void) { return fake_manager; }
 
 uint32_t np_compat_tool_off(uint32_t ref) {
-    if (ref < 0x58) return ref;
+    if (ref < 0x24) return ref;
+    if (ref < 0x58) return (uint32_t)((int32_t)ref + stub_front_shift);
     return (uint32_t)((int32_t)ref + stub_tool_shift);
 }
 
 size_t np_compat_tool_stride(void) { return 0x130 + stub_tool_shift; }
+
+bool np_compat_tool_layout_known(void) { return !stub_layout_unknown; }
 
 uint32_t np_compat_enabled_off(void) { return stub_enabled_off_val; }
 
@@ -52,7 +57,7 @@ void *np_compat_tool_for_app(void *mgr, uint32_t appid) {
     (void)mgr; (void)appid;
     if (!stub_tool_for_app_name) return NULL;
     memset(stub_tool_for_app_entry, 0, sizeof stub_tool_for_app_entry);
-    *(const char **)(stub_tool_for_app_entry + 0x40) = stub_tool_for_app_name;
+    *(const char **)(stub_tool_for_app_entry + np_compat_tool_off(0x40)) = stub_tool_for_app_name;
     return stub_tool_for_app_entry;
 }
 
@@ -61,7 +66,7 @@ void *np_compat_chosen_tool(void *mgr, uint32_t appid) {
     (void)mgr; (void)appid;
     if (!stub_chosen_tool_name) return NULL;
     memset(stub_chosen_entry, 0, sizeof stub_chosen_entry);
-    *(const char **)(stub_chosen_entry + 0x40) = stub_chosen_tool_name;
+    *(const char **)(stub_chosen_entry + np_compat_tool_off(0x40)) = stub_chosen_tool_name;
     return stub_chosen_entry;
 }
 
@@ -271,6 +276,8 @@ static void reset(void) {
     memset(fake_manager, 0, sizeof fake_manager);
     memset(fake_entries, 0, sizeof fake_entries);
     stub_tool_shift = 0;
+    stub_front_shift = 0;
+    stub_layout_unknown = false;
     stub_enabled_off_val = 0x7B0;
     stub_platforms_val = COMPAT_PLATFORM_WINDOWS;
     stub_would_force_val = 1;
@@ -304,11 +311,11 @@ static void build_tools(const tool_spec_t *specs, int count) {
     memset(fake_entries, 0, sizeof fake_entries);
     for (int i = 0; i < count; i++) {
         uint8_t *e = fake_entries + (size_t)i * stride;
-        *(const char **)(e + COMPAT_TOOL_NAME_OFF) = specs[i].name;
-        *(const char **)(e + COMPAT_TOOL_DISPLAY_OFF) = specs[i].display;
+        *(const char **)(e + np_compat_tool_off(COMPAT_TOOL_NAME_OFF)) = specs[i].name;
+        *(const char **)(e + np_compat_tool_off(COMPAT_TOOL_DISPLAY_OFF)) = specs[i].display;
         *(uint32_t *)(e + np_compat_tool_off(COMPAT_TOOL_PLATFORM_OFF)) = specs[i].platform;
-        *(int32_t *)(e + COMPAT_TOOL_PRIORITY_OFF) = specs[i].priority;
-        *(uint32_t *)(e + COMPAT_TOOL_GATE_FLAGS_OFF) = specs[i].gate_flags;
+        *(int32_t *)(e + np_compat_tool_off(COMPAT_TOOL_PRIORITY_OFF)) = specs[i].priority;
+        *(uint32_t *)(e + np_compat_tool_off(COMPAT_TOOL_GATE_FLAGS_OFF)) = specs[i].gate_flags;
         *(uint32_t *)(e + np_compat_tool_off(COMPAT_TOOL_APPID_OFF)) = specs[i].appid;
     }
 }
@@ -410,6 +417,31 @@ static void is_a_tool_cases(void) {
     fake_manager[stub_enabled_off_val + 2] = 1;
     rc = get_compat_tools(build_request(REQ_HAS_APPID, 730), (uintptr_t)response_buf);
     check(rc == RESULT_OK, "the is-a-tool check is skipped when the bypass is on");
+}
+
+static void moved_layout_cases(void) {
+    reset();
+    stub_tool_shift = 0x10;
+    stub_front_shift = 8;
+    tool_spec_t tools[] = {
+        { "sikarugir", "Sikarugir", COMPAT_PLATFORM_WINDOWS, 100, 0, 0 },
+        { "hidden", "Hidden", COMPAT_PLATFORM_WINDOWS, 100, COMPAT_TOOL_GATE_HIDDEN, 0 },
+    };
+    build_tools(tools, 2);
+    stub_platforms_val = COMPAT_PLATFORM_WINDOWS;
+    stub_would_force_val = 0;
+    fake_manager[stub_enabled_off_val + 2] = 0;
+
+    int rc = get_compat_tools(build_request(REQ_HAS_APPID, 7), (uintptr_t)response_buf);
+    reply_t r;
+    decode_reply(&r);
+    check(rc == RESULT_OK && r.count == 1 && strcmp(r.tools[0].name, "sikarugir") == 0,
+          "a client that moved the front fields has its names and hidden flags read there");
+
+    stub_layout_unknown = true;
+    rc = get_compat_tools(build_request(REQ_HAS_APPID, 7), (uintptr_t)response_buf);
+    check(rc == RESULT_FAIL, "no tool is read under a layout that is not known");
+    reset();
 }
 
 static void none_entry_cases(void) {
@@ -707,6 +739,7 @@ int main(void) {
     offered_cases();
     hidden_cases();
     is_a_tool_cases();
+    moved_layout_cases();
     none_entry_cases();
     priority_cases();
     selected_cases();

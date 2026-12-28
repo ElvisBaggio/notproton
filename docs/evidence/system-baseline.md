@@ -38,6 +38,42 @@ Um harness descartável reutilizou `np_load_profile`/`np_free_profile`, `sigdb.c
 
 `make sigdb-fixtures` e `anchorcheck` completos são **NOT RUN**: carregam bibliotecas Steam por `dlopen`, que pode executar construtores. Não há gerador de perfil no repositório; preencher build/endereço/bytes a partir de perfil antigo seria inferência. A geração/validação exata requer análise específica dos binários e fica pendente para uma etapa com escopo apropriado. Nenhum perfil foi renomeado/copiado como se fosse do build atual, nenhuma biblioteca Steam foi carregada e nenhum hook/injeção foi instalado nesta execução.
 
+## Perfil 1798075442 (claude, opus `claude-opus-5-6`, 2026-12-28)
+
+**Situação: validado só estaticamente.** `anchorcheck` real, Install e jogos **NOT RUN** (o Steam estava aberto). Não declarar compatível antes disso.
+
+**Build ativo.** Canal `publicbeta`, instalado em 2026-12-27 23:22 (hora local). O update trocou o `/Applications/Steam.app` e com ele saiu a injeção. O build anterior, 1795048523, também não tinha perfil. O canal estável não foi verificado.
+
+**Cópias** (`scratch/steam-1798075442/`, ignorado; Steam só lido): `steamclient.dylib` `3c81ab874d4adf452fbcb24d6ff7885ffda080dc72b3a64b11101ffcce269aab`, `steamui.dylib` `cd6ee6d876c7e01f0d17ede067f321a5bbcaee211756961824ddef8fa7585f1d`. `signatures/macos.arm64/1798075442.json`: `d9d18749ff67ad17c0a3bbde7b343994be57ca920a8101ba92e61ec0d93d4978`.
+
+**O que a Valve mudou, e o conserto.**
+
+1. *Formato dos binários.* `LC_DYLD_CHAINED_FIXUPS` no lugar de `LC_DYLD_INFO_ONLY`; o `sigstatic` recusava e agora aplica os dois.
+2. *Assinaturas.* As 18 âncoras do 1791686101 resolvem; 14 padrões casam e 4 foram refeitos (`YldRegisterTool`, `oslist_gate`, `local_redirect`, `ShortcutIconRender`).
+3. *Entrada de ferramenta do `CCompatManager`.* Entraram 8 bytes logo depois da dependência (0x20), além dos 8 que já existiam antes de `install`. O nome foi de 0x40 para 0x48. Com os offsets fixos antigos, o cliente recebe a ferramenta sem nome: no 1795048523 o `compat_log` tem `Registering tool , AppID 0`.
+
+| campo | base | 1791686101 | 1798075442 |
+|---|---|---|---|
+| dependência efetiva | 0x20 | 0x20 | 0x20 |
+| dependência padrão / `require_tool_appid` | não há | não há | 0x24 / 0x28 |
+| `unlisted` | 0x24 | 0x24 | 0x2c |
+| flags (`use_tool_subprocess_reaper`) | 0x28 | 0x28 | 0x30 |
+| `filter_exclusive_priority` | 0x38 | 0x38 | 0x40 |
+| nome | 0x40 | 0x40 | 0x48 |
+| exibição | 0x50 | 0x50 | 0x58 |
+| install / appid | 0x58 / 0x60 | 0x60 / 0x68 | 0x68 / 0x70 |
+| from / to oslist | 0x70 / 0x78 | 0x78 / 0x80 | 0x80 / 0x88 |
+| plataformas | 0x80 | 0x88 | 0x90 |
+| tamanho da entrada | 0x130 | 0x138 | 0x140 |
+
+   `np_compat_probe_tool_layout` passou a ler o offset do nome na abertura do `YldRegisterTool` e a confrontar o appid com o do resolvedor. Se discordarem, nenhuma ferramenta é registrada nem listada. Os campos entre a dependência e o nome não têm leitura própria: supõe-se que andam junto com o nome, o que o parser do manifesto confirma neste build. Conferir de novo no próximo.
+
+4. *Interface.* O SteamUI virou módulo ES e os componentes são importados pelo nome, então os gates antigos não casavam. A forma `selecttool-esm` do webpatch descobre os nomes minificados no próprio arquivo. O chunk vivo é `chunk~5ad53110ba.js`; o `chunk~2dcc5aaf7.js` é sobra de setembro e dá um falso "aplicado".
+
+**Resultado estático.** `sigstatic`: 18/18 por âncora, padrão e endereço iguais, 8/8 vptrs, 0 problemas. Regressão: o perfil 1791686101 contra os binários dele segue com 0 problemas. Controle negativo: o perfil 1791686101 contra o build novo dá 18 problemas. Verificação independente (Python, sem o resolvedor): cada padrão ocorre uma única vez em `__TEXT`, no endereço do perfil. A sonda de layout, compilada do `compat.c` e rodada sobre as fatias em disco, dá a tabela acima para os dois builds. Webpatch no chunk vivo: 6 gates e 3 fixes, e o resultado passa em `node --check`.
+
+**Limite conhecido.** `instrument_oslist_override_gate` e a confirmação pelo oslist supõem a ferramenta em `x21`; o compilador usa `x22` desde o 1791686101 e `x24` aqui. Só o appid no log sai errado e a confirmação extra não acontece.
+
 ## Perfil 1791686101 (claude, opus `claude-opus-5-5`, 2026-10-11)
 
 **Build ativo.** O canal beta (`package/beta` = `publicbeta`) aplicou às 16:18:46 um update pendente (`bootstrap_log`: "uninstalled manifest found … Found pending update"); `steam_client_publicbeta_signed-2_osx.manifest` passou a declarar um único `"version" "1791686101"`. O "Block Steam client updates" estava ligado: ele bloqueia downloads novos, mas não a aplicação de um pacote já baixado (provavelmente baixado de madrugada, quando o bloqueio ficou desligado no T10). O Install recusou com "Steam build 1791686101 requires exactly one matching signature profile".
