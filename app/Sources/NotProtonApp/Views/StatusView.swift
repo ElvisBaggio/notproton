@@ -349,8 +349,8 @@ struct StatusView: View {
         )
     }
 
-    // One highlighted button at a time: the same actions stay in their rows, without the emphasis.
-    private var guideHasButton: Bool { status.guide?.action != nil }
+    // Only the next step is highlighted: the same actions stay in their rows, without the emphasis.
+    private var guideIsPending: Bool { status.guide?.step != nil }
 
     private func isEnabled(_ action: SetupGuide.Action) -> Bool {
         switch action {
@@ -410,7 +410,7 @@ struct StatusView: View {
     private func installAction(prominent: Bool, label: String = "Install") -> StatusAction {
         StatusAction(
             label: label,
-            isProminent: prominent && !guideHasButton,
+            isProminent: prominent && !guideIsPending,
             help: "Install NotProton into Steam.",
             isEnabled: status.canInstallIntoSteam
         ) {
@@ -561,7 +561,7 @@ struct StatusView: View {
                 tone: .warning,
                 action: StatusAction(
                     label: "Repair",
-                    isProminent: !guideHasButton,
+                    isProminent: !guideIsPending,
                     help: "Set up the compatibility tool again.",
                     isEnabled: status.canInstall && status.setupSource != nil
                 ) { Task { await status.requestCompatibilityTool() } }
@@ -602,13 +602,13 @@ struct StatusView: View {
         switch row.copy {
         case .none:
             return StatusAction(
-                label: "Set Up", isProminent: !guideHasButton,
+                label: "Set Up", isProminent: !guideIsPending,
                 help: "Copy Sikarugir and set up its compatibility tool.",
                 isEnabled: status.canInstall
             ) { Task { await status.setUpSikarugir(from: install) } }
         case .unpatched, .damaged:
             return StatusAction(
-                label: "Repair", isProminent: !guideHasButton,
+                label: "Repair", isProminent: !guideIsPending,
                 help: "Copy Sikarugir again.",
                 isEnabled: status.canInstall
             ) { Task { await status.setUpSikarugir(from: install, replacingExisting: true) } }
@@ -657,7 +657,7 @@ struct StatusView: View {
     private func fetchAction() -> StatusAction {
         StatusAction(
             label: "Fetch Valve Binaries",
-            isProminent: !guideHasButton,
+            isProminent: !guideIsPending,
             help: "Download missing Valve binaries.",
             isEnabled: status.canInstall
         ) { Task { await status.fetchValveBinaries() } }
