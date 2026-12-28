@@ -90,7 +90,14 @@ enum UpdateBlock {
 
     // Atomic, so an interrupted write cannot truncate the file. A link keeps pointing at its target.
     private static func save(_ data: Data, to url: URL) throws {
-        try data.write(to: url.resolvingSymlinksInPath(), options: .atomic)
+        let target = url.resolvingSymlinksInPath()
+        let path = target.path(percentEncoded: false)
+        // Replacing a file needs only its folder's permission, so a read-only file has to be asked about.
+        let files = FileManager.default
+        guard !files.fileExists(atPath: path) || files.isWritableFile(atPath: path) else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        try data.write(to: target, options: .atomic)
     }
 
     @discardableResult
