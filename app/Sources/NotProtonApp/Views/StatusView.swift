@@ -356,6 +356,9 @@ struct StatusView: View {
         )
     }
 
+    // One highlighted button at a time: the same actions stay in their rows, without the emphasis.
+    private var guideHasButton: Bool { status.guide?.action != nil }
+
     private func isEnabled(_ action: SetupGuide.Action) -> Bool {
         switch action {
         case .install: status.canInstallIntoSteam
@@ -414,7 +417,7 @@ struct StatusView: View {
     private func installAction(prominent: Bool, label: String = "Install") -> StatusAction {
         StatusAction(
             label: label,
-            isProminent: prominent,
+            isProminent: prominent && !guideHasButton,
             help: "Install NotProton into Steam.",
             isEnabled: status.canInstallIntoSteam
         ) {
@@ -565,7 +568,7 @@ struct StatusView: View {
                 tone: .warning,
                 action: StatusAction(
                     label: "Repair",
-                    isProminent: true,
+                    isProminent: !guideHasButton,
                     help: "Set up the compatibility tool again.",
                     isEnabled: status.canInstall && status.setupSource != nil
                 ) { Task { await status.requestCompatibilityTool() } }
@@ -606,13 +609,13 @@ struct StatusView: View {
         switch row.copy {
         case .none:
             return StatusAction(
-                label: "Set Up", isProminent: true,
+                label: "Set Up", isProminent: !guideHasButton,
                 help: "Copy Sikarugir and set up its compatibility tool.",
                 isEnabled: status.canInstall
             ) { Task { await status.setUpSikarugir(from: install) } }
         case .unpatched, .damaged:
             return StatusAction(
-                label: "Repair", isProminent: true,
+                label: "Repair", isProminent: !guideHasButton,
                 help: "Copy Sikarugir again.",
                 isEnabled: status.canInstall
             ) { Task { await status.setUpSikarugir(from: install, replacingExisting: true) } }
@@ -661,7 +664,7 @@ struct StatusView: View {
     private func fetchAction() -> StatusAction {
         StatusAction(
             label: "Fetch Valve Binaries",
-            isProminent: true,
+            isProminent: !guideHasButton,
             help: "Download missing Valve binaries.",
             isEnabled: status.canInstall
         ) { Task { await status.fetchValveBinaries() } }
