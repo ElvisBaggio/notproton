@@ -259,13 +259,13 @@ struct StatusView: View {
 
     private func form(_ snapshot: StatusSnapshot) -> some View {
         Form {
-            if let failure = status.failure {
+            // The guide explains a refused permission, so it is not said twice.
+            if let failure = status.failure, status.guide?.step != .permission {
                 StatusRow(
                     title: "Failed",
                     value: failure,
                     tone: .bad,
-                    // The guide below offers the same button with the steps to follow.
-                    action: status.guide?.step == .permission ? nil : status.failureRemedy?.settingsPane.map { pane in
+                    action: status.failureRemedy?.settingsPane.map { pane in
                         StatusAction(label: Remedy.settingsButton) {
                             Remedy.openSettings(pane)
                         }
@@ -302,13 +302,6 @@ struct StatusView: View {
                     )
                 }
                 updateBlockRow(snapshot.updateBlocked)
-                if let build = snapshot.unsupportedSteamBuild {
-                    StatusRow(
-                        title: "Steam build \(build) is not supported",
-                        value: "Steam has either installed this build or downloaded it to install on its next start, even with updates blocked. NotProton has no profile for it, so games will not reach Steam. Wait for a NotProton update before restarting Steam.",
-                        tone: .warning
-                    )
-                }
                 StatusRow(
                     title: "Controller permission",
                     value: "Clear Steam's controller permission so macOS asks for it again.",
@@ -344,15 +337,15 @@ struct StatusView: View {
             title: guide.title,
             value: guide.message,
             tone: guide.step == nil ? .ok : guide.isProblem ? .warning : .info,
-            secondaryAction: guide.step == .permission
-                ? StatusAction(label: "Show NotProton", help: "Show this app in Finder.") {
-                    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-                } : nil,
             action: guide.action.map { action in
                 StatusAction(label: action.label, isProminent: true, isEnabled: isEnabled(action)) {
                     perform(action)
                 }
-            }
+            },
+            menu: guide.step == .permission
+                ? [StatusAction(label: "Show NotProton in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                }] : []
         )
     }
 

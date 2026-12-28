@@ -74,7 +74,7 @@ struct SetupGuide: Equatable, Sendable {
         guard let build = snapshot.unsupportedSteamBuild else { return nil }
         return SetupGuide(
             step: .steam, title: "Wait for a NotProton update",
-            message: "Steam build \(build) is not supported yet, and installing again will not help. "
+            message: "Steam build \(build) is not supported yet: games will not reach Steam, and installing again will not help. "
                 + "If Steam is still open and working, leave it open: the new build is applied on its next start.",
             isProblem: true)
     }
@@ -83,7 +83,7 @@ struct SetupGuide: Equatable, Sendable {
         guard refused else { return nil }
         return SetupGuide(
             step: .permission, title: "Allow NotProton to change Steam",
-            message: "In App Management, turn on NotProton Sikarugir. If it is already on, macOS is still "
+            message: "macOS refused the change. In App Management, turn on NotProton Sikarugir. If it is already on, macOS is still "
                 + "remembering an older copy: select it, remove it with \u{2212}, add it again with + from the "
                 + "Applications folder, then quit and reopen NotProton.",
             action: .openPermissionSettings, isProblem: true)
